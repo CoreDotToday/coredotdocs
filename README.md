@@ -5,8 +5,8 @@
 [![CI](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml/badge.svg)](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**1.1.0** — [릴리스 노트](docs/releases/v1.1.0.md) · [검증 기록](docs/releases/v1.1.0-validation.md). 설치 파일의 상태는 검증 기록의 "설치 파일"에 있습니다.
-받을 수 있는 설치 파일은 **1.0.0 Windows x64**입니다 — [릴리스 노트](docs/releases/v1.0.0.md) · [검증 결과](docs/releases/v1.0.0-validation.md) · [GitHub 릴리스 및 다운로드](https://github.com/CoreDotToday/coredotdocs/releases).
+**1.1.0** — [릴리스 노트](docs/releases/v1.1.0.md) · [검증 기록](docs/releases/v1.1.0-validation.md). Windows x64 설치 파일은 `release-build` 워크플로에서 만들어 점검을 통과했고, 아직 릴리스로 게시하지 않았습니다(검증 기록의 "설치 파일").
+게시된 설치 파일은 **1.0.0 Windows x64**입니다 — [릴리스 노트](docs/releases/v1.0.0.md) · [검증 결과](docs/releases/v1.0.0-validation.md) · [GitHub 릴리스 및 다운로드](https://github.com/CoreDotToday/coredotdocs/releases).
 
 > **English** — coredotdocs is an AI-assisted editor for Korean Hangul (HWPX/HWP) and Word (DOCX) documents.
 > It pairs a WYSIWYG editor (rhwp-studio for HWPX, Tiptap for DOCX) with an AI side panel and an MCP server,
@@ -84,7 +84,7 @@ Windows PC 없이 설치 파일을 만들려면 GitHub Actions의 `release-build
 
 빌드는 uv가 내려받는 Python 3.13.18을 쓰는데, 같은 버전 번호라도 uv 버전에 따라 다른 python-build-standalone 빌드가 내려옵니다. 패키징의 라이선스 검사는 검토한 빌드(20261026)와 다르면 멈춥니다. **uv 0.13.6 또는 0.13.7**이 그 빌드를 줍니다(워크플로는 0.13.7로 고정). 더 새 uv로 빌드하려면 `desktop/licenses/README.md`의 절차로 고지 목록을 먼저 갱신합니다.
 
-macOS·Linux용 셸 스크립트도 있습니다. 현재 공개 배포 검증과 Python 네이티브 라이브러리 고지 검증은 Windows x64만 완료했습니다. 다른 플랫폼은 해당 플랫폼의 실제 런타임 구성과 고지를 검토하여 `desktop/licenses/python-runtime-3.13.18.json`에 검증 자료를 추가하기 전까지 패키징을 중단합니다. 기존 Mac DMG는 공개 릴리스에 포함하지 않습니다. 1.1.0에서 Apple Silicon Mac으로 빌드해 보면 패키징은 그 검사에서 멈추고(의도한 동작), 그 직전까지 조립된 앱은 기능 점검(내장 서버·화면·도움말·HWPX/DOCX 생성과 읽기·HWP 변환·PDF 저장)을 통과합니다 — [검증 기록](docs/releases/v1.1.0-validation.md). 패키지 점검 스크립트(`smoke-app-win.cjs`·`smoke-mcp-win.cjs`)는 이름과 달리 macOS의 `.app`에도 씁니다. 검토 후 사용하는 빌드 명령은 다음과 같습니다:
+macOS·Linux용 셸 스크립트도 있습니다. 현재 공개 배포 검증과 Python 네이티브 라이브러리 고지 검증은 Windows x64만 완료했습니다. 다른 플랫폼은 해당 플랫폼의 실제 런타임 구성과 고지를 검토하기 전까지 패키징을 중단합니다. macOS(Apple Silicon)는 목록의 초안(`desktop/licenses/python-runtime-3.13.18-darwin-arm64.json`)이 있고, `desktop/licenses/REVIEW-darwin-arm64.md`의 순서로 검토해 검토 기록을 남기면 패키징됩니다. 기존 Mac DMG는 공개 릴리스에 포함하지 않습니다. 1.1.0에서 Apple Silicon Mac으로 빌드해 보면 패키징은 그 검사에서 멈추고(의도한 동작), 그 직전까지 조립된 앱은 기능 점검(내장 서버·화면·도움말·HWPX/DOCX 생성과 읽기·HWP 변환·PDF 저장)을 통과합니다 — [검증 기록](docs/releases/v1.1.0-validation.md). 패키지 점검 스크립트(`smoke-app-win.cjs`·`smoke-mcp-win.cjs`)는 이름과 달리 macOS의 `.app`에도 씁니다. 검토 후 사용하는 빌드 명령은 다음과 같습니다:
 
 ```bash
 cd desktop

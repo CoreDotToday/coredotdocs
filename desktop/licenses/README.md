@@ -59,5 +59,15 @@ including platform-specific dependencies and their source notices. Adding a
 platform hash entry alone is not a substitute for that review. Existing Windows
 notice coverage must not be presented as native Mac validation.
 
+Each other platform has its own file, `python-runtime-<version>-<platform>-<arch>.json`,
+with a `review` record. The packager accepts it only when the status is `reviewed`,
+a reviewer and date are named, and the content still has the digest that was
+reviewed. **macOS arm64 has a draft** (`python-runtime-3.13.18-darwin-arm64.json`,
+prepared 2026-12-16 by `scripts/prepare-python-runtime-licenses-macos.py`): it is
+not reviewed and packaging on macOS still stops. `REVIEW-darwin-arm64.md` lists
+what the draft claims, the evidence for each claim, what to check and how to
+record the review. Off Windows the packager compares the runtime library the
+build read, not the bundled copy, because PyInstaller re-signs Mach-O files.
+
 Run `node --test desktop/scripts/collect-licenses.test.cjs` for corruption,
 missing-file, unexpected-binary and copied-WASM regression checks.

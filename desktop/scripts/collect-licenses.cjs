@@ -149,6 +149,61 @@ function verifyBackendSnapshot(snapshot, bundle, expectedLock) {
   if (actual.length !== Object.keys(snapshot.bundleFiles).length || actual.some((p) => !snapshot.bundleFiles[p])) throw new Error('Backend contains unreviewed files outside license build snapshot');
 }
 
+const REVIEWED_IN_BASE_FILE = 'win32-x64';
+
+/**
+ * The notice inventory for the Python runtime's native libraries on this platform. Windows x64 is the reviewed base
+ * file. Every other platform has its own file and stops packaging until its owner marked it reviewed: a prepared
+ * draft is not a review, and the review covers exactly the content it was given (contentSha256).
+ */
+function runtimeInventoryFor(licensesDir, runtimeVersion, platformKey) {
+  const needsReview = new Error(`Python native notices need a reviewed ${platformKey} runtime inventory before packaging`);
+  if (platformKey === REVIEWED_IN_BASE_FILE) return json(path.join(licensesDir, `python-runtime-${runtimeVersion}.json`));
+  const file = path.join(licensesDir, `python-runtime-${runtimeVersion}-${platformKey}.json`);
+  if (!fs.existsSync(file)) throw needsReview;
+  const inventory = json(file);
+  const { review, ...content } = inventory;
+  if (review?.status !== 'reviewed') {
+    throw new Error(`${needsReview.message}: ${path.basename(file)} is a draft (review status "${review?.status ?? 'none'}"); see desktop/licenses/REVIEW-${platformKey}.md`);
+  }
+  if (!review.reviewedBy || !review.reviewedOn) throw new Error(`${needsReview.message}: the review record names no reviewer or date`);
+  if (review.contentSha256 !== sha(Buffer.from(canonical(content)))) throw new Error(`${needsReview.message}: ${path.basename(file)} changed after it was reviewed`);
+  return inventory;
+}
+
+/** JSON with sorted keys and Python's default separators: the digest the inventory tooling computes (json.dumps(sort_keys=True, ensure_ascii=False)). */
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(', ')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}: ${canonical(value[key])}`).join(', ')}}`;
+  return JSON.stringify(value);
+}
+
+/** The build must come from the runtime the inventory describes: same version and build, same native library versions, same binaries. */
+function verifyRuntimeInventory(runtimeInventory, pythonData, platformKey, backendDir) {
+  const reviewedBinaries = runtimeInventory.runtimeBinarySha256?.[platformKey];
+  if (!reviewedBinaries) throw new Error(`Python native notices need a reviewed ${platformKey} runtime inventory before packaging`);
+  if (runtimeInventory.runtimeVersion !== pythonData.runtime.version || runtimeInventory.runtimeBuild !== pythonData.runtimeBuild) throw new Error('Native Python runtime notice inventory is stale');
+  for (const [name, version] of Object.entries(runtimeInventory.nativeVersions)) {
+    if (pythonData.nativeVersions?.[name] !== version) throw new Error(`Native Python ${name} version does not match reviewed notices`);
+  }
+  if (platformKey === REVIEWED_IN_BASE_FILE) {
+    // Windows copies the runtime's DLLs into the bundle unchanged: compare the bundled files themselves.
+    for (const [name, digest] of Object.entries(reviewedBinaries)) {
+      const binary = path.join(backendDir, '_internal', name);
+      if (fs.existsSync(binary) && sha(fs.readFileSync(binary)) !== digest) throw new Error(`Native Python binary does not match reviewed runtime: ${name}`);
+    }
+    return;
+  }
+  // Elsewhere the bundled copies are re-signed and differ byte for byte. The build recorded the runtime files it
+  // read (collect-python-licenses.py); those must be exactly the reviewed ones — none missing, none extra.
+  const built = pythonData.runtimeBinarySha256 || {};
+  const names = new Set([...Object.keys(reviewedBinaries), ...Object.keys(built)]);
+  for (const name of names) {
+    if (built[name] !== reviewedBinaries[name]) throw new Error(`Native Python binary does not match reviewed runtime: ${name}`);
+  }
+  if (!names.size) throw new Error('Native Python runtime binaries were not recorded by the build');
+}
+
 function generate({ repoRoot, resourcesDir }) {
   const frontend = path.join(repoRoot, 'frontend');
   const licenseRoot = path.join(resourcesDir, 'licenses');
@@ -201,18 +256,9 @@ function generate({ repoRoot, resourcesDir }) {
     [json(path.join(repoRoot, `desktop/licenses/rhwp-${core.version}.json`)), path.join(frontend, 'node_modules/@rhwp/core/rhwp_bg.wasm')],
     [nativePython, null],
     [json(path.join(repoRoot, `desktop/licenses/canvaskit-${canvas.version}.json`)), path.join(frontend, 'node_modules/canvaskit-wasm/bin/canvaskit.wasm')],
-    [json(path.join(repoRoot, `desktop/licenses/python-runtime-${pythonData.runtime.version}.json`)), null],
+    [runtimeInventoryFor(path.join(repoRoot, 'desktop/licenses'), pythonData.runtime.version, `${process.platform}-${process.arch}`), null],
   ];
-  const runtimeInventory = inventories[3][0];
-  if (!runtimeInventory.runtimeBinarySha256?.[`${process.platform}-${process.arch}`]) throw new Error(`Python native notices need a reviewed ${process.platform}-${process.arch} runtime inventory before packaging`);
-  if (runtimeInventory.runtimeVersion !== pythonData.runtime.version || runtimeInventory.runtimeBuild !== pythonData.runtimeBuild) throw new Error('Native Python runtime notice inventory is stale');
-  for (const [name, version] of Object.entries(runtimeInventory.nativeVersions)) {
-    if (pythonData.nativeVersions?.[name] !== version) throw new Error(`Native Python ${name} version does not match reviewed notices`);
-  }
-  for (const [name, digest] of Object.entries(runtimeInventory.runtimeBinarySha256?.[`${process.platform}-${process.arch}`] || {})) {
-    const binary = path.join(backendDir, '_internal', name);
-    if (fs.existsSync(binary) && sha(fs.readFileSync(binary)) !== digest) throw new Error(`Native Python binary does not match reviewed runtime: ${name}`);
-  }
+  verifyRuntimeInventory(inventories[3][0], pythonData, `${process.platform}-${process.arch}`, backendDir);
   const nativeSeen = new Set();
   for (const [inventory, wasm] of inventories) {
     verifyInventory(inventory, wasm);
@@ -250,4 +296,4 @@ function generate({ repoRoot, resourcesDir }) {
   return manifest;
 }
 
-module.exports = { generate, npmPackages, verifyInventory, verifyBackendSnapshot, verifyPublicWasm };
+module.exports = { generate, npmPackages, verifyInventory, verifyBackendSnapshot, verifyPublicWasm, runtimeInventoryFor, verifyRuntimeInventory, canonical };
