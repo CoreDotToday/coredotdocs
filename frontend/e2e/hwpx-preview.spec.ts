@@ -61,7 +61,9 @@ test("지운 글은 저장한 HWPX·HWP의 미리보기에 남지 않고, 미리
 
   await page.goto(`/?doc=${docId}`);
   await expect(page.getByTestId("studio-host")).toHaveAttribute("data-ready", "1", { timeout: 60_000 });
-  // 편집기 안에서 비밀 문장을 없앤다 (라이브 세션: 편집기 플러그인이 실행한다)
+  // 편집기 안에서 비밀 문장을 없앤다 (라이브 세션: 편집기 플러그인이 실행한다).
+  // 편집기가 다 떴어도 라이브 세션 등록은 조금 뒤다: 그 전에 부르면 서버가 대신 실행해 이 시험이 보려는 경로(편집기가 내보낸 파일)를 지나지 않는다.
+  await expect.poll(async () => (await (await request.get(`${API}/api/documents/${docId}/live/status`)).json()).live, { timeout: 15_000 }).toBe(true);
   const edit = await (await request.post(`${API}/api/tools/replace_text`, { data: { arguments: { document_id: docId, find: SECRET, replace: PUBLIC } } })).json();
   expect(edit.isError).toBeFalsy();
   expect(edit.content[0].text).toContain("편집기에서 실행");

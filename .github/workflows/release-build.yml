@@ -75,7 +75,7 @@ jobs:
           path: |
             desktop/dist/smoke-*/
             desktop/dist/mcp-smoke-*/
-            desktop/dist/install-test-*/
+            desktop/dist/install-test-*/*.json
             !desktop/dist/**/user-data/**
           if-no-files-found: ignore
   macos:
