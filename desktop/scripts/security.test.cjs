@@ -62,7 +62,7 @@ test('native selection is required before renderer paths can be read or written'
     dialog: { showOpenDialog: async () => { opens++; return openResult; }, showSaveDialog: async () => { saves++; return { canceled: true }; } },
   };
   const context = vm.createContext({
-    require: (name) => name === 'electron' ? electron : name === './fonts' ? { installedFonts: async () => [] } : name === './security' ? require('../security') : require(name),
+    require: (name) => name === 'electron' ? electron : name === './fonts' ? { installedFonts: async () => [] } : name === './security' ? require('../security') : name === './save-file' ? require('../save-file') : require(name),
     __dirname: path.resolve(__dirname, '..'), process: { ...process, on() {} }, Buffer, URL, console, setTimeout,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8'), context);

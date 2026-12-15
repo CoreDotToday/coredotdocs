@@ -1,0 +1,131 @@
+name: release-build
+# 설치 파일을 그 운영체제에서 직접 만든다: Windows(NSIS 설치 파일)와 macOS(dmg). 백엔드를 PyInstaller로 묶으므로 교차 빌드가 되지 않는다.
+# 만든 뒤 패키지된 앱을 격리 프로필로 띄워 스모크 테스트를 돌리고(내장 서버·화면·도움말·문서 생성·HWP 변환·PDF·MCP), 통과한 것만 산출물로 올린다.
+# 실행: release/** 브랜치에 올리면 Windows 설치 파일을 만든다. Actions 탭의 수동 실행(workflow_dispatch)과 v* 태그로도 돈다.
+# (수동 실행은 이 파일이 기본 브랜치에 들어간 뒤부터 된다.) 릴리스 게시는 하지 않는다(산출물만 남긴다).
+on:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: "macOS(dmg)도 만든다 — darwin-arm64용 Python 네이티브 라이브러리 고지 목록이 검토되어 있어야 통과한다 (desktop/licenses/README.md)"
+        type: boolean
+        default: false
+  push:
+    branches: ["release/**"]
+    tags: ["v*"]
+permissions:
+  contents: read
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          # 같은 "Python 3.13.18"이라도 uv 버전에 따라 다른 python-build-standalone 빌드가 내려온다(0.13.6·0.13.7 → 20261026, 0.13.15 → 20261211).
+          # 패키징의 라이선스 검사는 검토한 빌드(20261026: OpenSSL 3.5.9, SQLite 3.53.1 …)와 다르면 멈춘다 — desktop/licenses/README.md.
+          version: "0.13.7"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 12
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            frontend/pnpm-lock.yaml
+            desktop/pnpm-lock.yaml
+      - name: Build installer (backend, frontend, Electron, NSIS)
+        run: pnpm build:win
+        working-directory: desktop
+      - name: Smoke test the packaged app
+        run: node desktop/scripts/smoke-app-win.cjs desktop/dist/win-unpacked/coredotdocs.exe
+      - name: Smoke test the packaged MCP server
+        run: node desktop/scripts/smoke-mcp-win.cjs desktop/dist/win-unpacked/coredotdocs.exe
+      - name: Install, run and uninstall for the current user
+        shell: powershell
+        run: |
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          ./desktop/scripts/test-install-win.ps1 -InstallerPath "desktop/dist/coredotdocs-$version-setup.exe" -Execute
+      - name: Record checksum
+        shell: powershell
+        run: |
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          $installer = "desktop/dist/coredotdocs-$version-setup.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash.ToLower()
+          "$hash  coredotdocs-$version-setup.exe" | Set-Content -Encoding ascii "desktop/dist/coredotdocs-$version-setup.exe.sha256"
+          Write-Host "SHA-256 $hash"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coredotdocs-windows-x64
+          path: |
+            desktop/dist/coredotdocs-*-setup.exe
+            desktop/dist/coredotdocs-*-setup.exe.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: windows-smoke-reports
+          path: |
+            desktop/dist/smoke-*/
+            desktop/dist/mcp-smoke-*/
+            desktop/dist/install-test-*/
+            !desktop/dist/**/user-data/**
+          if-no-files-found: ignore
+  macos:
+    # 패키징의 라이선스 검사는 플랫폼마다 검토된 고지 목록을 요구한다. 지금 검토된 것은 Windows x64뿐이라, macOS는 요청했을 때만 돌린다.
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
+    runs-on: macos-latest # Apple Silicon
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          # 같은 "Python 3.13.18"이라도 uv 버전에 따라 다른 python-build-standalone 빌드가 내려온다(0.13.6·0.13.7 → 20261026, 0.13.15 → 20261211).
+          # 패키징의 라이선스 검사는 검토한 빌드(20261026: OpenSSL 3.5.9, SQLite 3.53.1 …)와 다르면 멈춘다 — desktop/licenses/README.md.
+          version: "0.13.7"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 12
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            frontend/pnpm-lock.yaml
+            desktop/pnpm-lock.yaml
+      - name: Build app and disk image (backend, frontend, Electron, dmg)
+        run: ./build.sh
+        working-directory: desktop
+      - name: Smoke test the packaged app
+        run: node desktop/scripts/smoke-app-win.cjs
+      - name: Smoke test the packaged MCP server
+        run: node desktop/scripts/smoke-mcp-win.cjs
+      - name: Record checksum
+        run: |
+          cd desktop/dist
+          for f in coredotdocs-*.dmg; do shasum -a 256 "$f" | tee "$f.sha256"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coredotdocs-macos-arm64
+          path: |
+            desktop/dist/coredotdocs-*.dmg
+            desktop/dist/coredotdocs-*.dmg.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: macos-smoke-reports
+          path: |
+            desktop/dist/smoke-*/
+            desktop/dist/mcp-smoke-*/
+            !desktop/dist/**/user-data/**
+          if-no-files-found: ignore

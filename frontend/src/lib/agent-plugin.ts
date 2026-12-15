@@ -14,6 +14,7 @@ export type AgentBridge = {
 
 const METHODS: (keyof AgentPluginSurface)[] = [
   "foreignChanges",
+  "savedCopiesAgree",
   "readText",
   "findText",
   "replaceText",

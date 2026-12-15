@@ -60,7 +60,7 @@ function git(args, cwd) {
 function stampValue() {
   const hash = createHash('sha256')
   hash.update('build:' + TAG)
-  for (const file of ['build-studio.mjs', 'rhwp-patches.mjs', 'agent-plugin.mjs', '../../frontend/scripts/studio-format-patches.mjs']) hash.update(readFileSync(join(HERE, file)))
+  for (const file of ['build-studio.mjs', 'rhwp-patches.mjs', 'agent-plugin.mjs', 'save-readback.mjs', '../../frontend/scripts/studio-format-patches.mjs']) hash.update(readFileSync(join(HERE, file)))
   hash.update(readFileSync(join(CORE_DIR, 'rhwp_bg.wasm')))
   return hash.digest('hex')
 }

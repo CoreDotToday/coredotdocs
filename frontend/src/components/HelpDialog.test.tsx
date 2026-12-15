@@ -72,11 +72,11 @@ describe("HelpDialog", () => {
     expect(screen.getByRole("heading", { level: 2, name: "처음 시작하기" })).toBeInTheDocument();
   });
 
-  it("정보에서 현재 1.0.0 버전과 프로젝트의 GitHub 릴리스를 안내한다", () => {
+  it("정보에서 현재 1.1.0 버전과 프로젝트의 GitHub 릴리스를 안내한다", () => {
     render(<HelpDialog initialSection="about" onClose={vi.fn()} />);
     const dialog = screen.getByRole("dialog", { name: "코어닷독스 사용 안내" });
     expect(within(dialog).getByRole("heading", { level: 2, name: "코어닷독스 정보" })).toBeInTheDocument();
-    expect(within(dialog).getAllByText("1.0.0").length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText("1.1.0").length).toBeGreaterThan(0);
     const releases = within(dialog).getByRole("link", { name: "GitHub 릴리스 및 변경 사항 보기" });
     expect(releases).toHaveAttribute("href", "https://github.com/CoreDotToday/coredotdocs/releases");
     expect(releases).toHaveAttribute("target", "_blank");

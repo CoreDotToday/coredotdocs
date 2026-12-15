@@ -1,5 +1,10 @@
 // coredotdocs shim (not from GenOffice): `@genoffice/docx-engine`의 입구.
-// 가져온 커밋(8ab58a5)의 index.ts는 resolve-props의 내보내기(EffectivePPr·EffectiveRPr·resolveCtxOf…)를 아직 다시 내보내지 않는데
-// apps/docs의 convert.ts와 엔진 테스트(resolve-props.test.ts)는 그것을 index에서 가져온다. 파일을 고치지 않고 여기서 둘을 합친다.
+// 엔진의 index를 그대로 다시 내보내되, 문서를 읽는 parseDocx만 engine-bridge를 거치게 한다: 엔진과 렌더러의 가져온 커밋이 달라
+// 뜻이 바뀐 필드를 렌더러가 기대하는 꼴로 맞춘다 (engine-bridge.ts 머리말). 엔진 자체 테스트는 이 입구를 쓰지 않는다.
+import { parseDocx as engineParseDocx } from '../packages/docx-engine/src/index'
+import { bridgeParsedDoc } from './engine-bridge'
+
 export * from '../packages/docx-engine/src/index'
-export { resolveCtxOf, resolveParagraphPropsXml, resolveRunProps, type EffectivePPr, type EffectiveRPr, type ResolveCtx } from '../packages/docx-engine/src/resolve-props'
+export { bridgeParsedDoc, MATHTYPE_LABEL } from './engine-bridge'
+
+export const parseDocx: typeof engineParseDocx = async (...args) => bridgeParsedDoc(await engineParseDocx(...args))

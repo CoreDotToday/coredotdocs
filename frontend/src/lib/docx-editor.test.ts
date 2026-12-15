@@ -2,8 +2,10 @@
 // DOCX 편집기 래퍼: 모델 → 편집기 문서 → 서식 적용 → paragraph-patch 저장 → 다시 읽기.
 import { Editor } from "@tiptap/core";
 import JSZip from "jszip";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { docxApplyChar, docxApplyPara, docxContent, docxExtensions, docxFonts, docxGeometry, docxNotes, editFootnote, docxReadFormat, docxSection, docxSelectionText, docxStyleSheet, docxToggle, exportDocx } from "./docx-editor";
+import { docxApplyChar, docxApplyPara, docxContent, docxDocumentNode, docxExtensions, docxFonts, docxGeometry, docxNotes, editFootnote, docxReadFormat, docxSection, docxSelectionText, docxStyleSheet, docxToggle, exportDocx } from "./docx-editor";
 import { blockText, openDocx, visibleBlocks } from "./docx-engine";
 import { externalImageDocx, EXTERNAL_IMAGE } from "../../e2e/external-image-fixture";
 
@@ -157,5 +159,59 @@ describe("docx-editor 래퍼", () => {
     const again = await openDocx(bytes);
     expect(again.footnotes.map((n) => n.text.trim())).toEqual(["고친 각주"]);
     editor.destroy();
+  });
+
+  // 줄 격자·최소 줄 간격 0 같은 서식은 변환의 왕복이 완전하지 않아, 고치지 않아도 저장 계획이 "바뀜"으로 본다.
+  // 1.0.0은 그런 문단을 저장할 때마다 다시 만들어 원본 XML을 잃었다 (Word 실측 자료 atleast-zero-no-snap으로 재현).
+  describe("손대지 않은 블록은 원본 XML 그대로 저장한다", () => {
+    const fixture = path.resolve(__dirname, "../../../third_party/genoffice-docx/packages/docx-engine/tests/fixtures/truths/atleast-zero-no-snap/probe.docx");
+    const documentXml = async (bytes: Uint8Array) => (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("string");
+    async function open() {
+      const source = new Uint8Array(readFileSync(fixture));
+      const model = await openDocx(source);
+      const el = document.createElement("div");
+      document.body.appendChild(el);
+      const editor = new Editor({ element: el, extensions: docxExtensions() });
+      editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.content.size, docxDocumentNode(editor, model).content));
+      return { source, model, editor };
+    }
+
+    it("고친 것이 없으면 바뀐 블록 0, 본문 XML은 바이트 그대로", async () => {
+      const { source, model, editor } = await open();
+      const { bytes, changed } = await exportDocx(editor, model, 1);
+      expect(changed).toBe(0);
+      expect(await documentXml(bytes)).toBe(await documentXml(source));
+      editor.destroy();
+    });
+
+    it("보호 장치가 없던 예전 경로는 같은 문서에서 블록을 다시 만든다 (이 시험이 지키는 것)", async () => {
+      const source = new Uint8Array(readFileSync(fixture));
+      const model = await openDocx(source);
+      const editor = makeEditor(docxContent(model)); // docxDocumentNode를 거치지 않았다: 기억해 둔 모양이 없다
+      const { changed } = await exportDocx(editor, model, 1);
+      expect(changed).toBeGreaterThan(0);
+      editor.destroy();
+    });
+
+    it("그 블록을 실제로 고치면 다시 만들고, 다른 블록은 그대로 둔다", async () => {
+      const { source, model, editor } = await open();
+      const before = await documentXml(source);
+      // 왕복이 완전하지 않은 블록 가운데 글이 있는 첫 블록에 글자를 넣는다
+      const first = await exportDocx(editor, model, 1);
+      expect(first.changed).toBe(0);
+      let target = -1;
+      editor.state.doc.forEach((node, offset) => {
+        if (target < 0 && node.isTextblock && node.textContent.length > 0) target = offset + 1 + node.content.size;
+      });
+      expect(target).toBeGreaterThan(0);
+      editor.commands.setTextSelection(target);
+      editor.commands.insertContent("고침");
+      const { bytes, changed } = await exportDocx(editor, model, 1);
+      expect(changed).toBe(1);
+      const after = await documentXml(bytes);
+      expect(after).toContain("고침");
+      expect(after).not.toBe(before);
+      editor.destroy();
+    });
   });
 });

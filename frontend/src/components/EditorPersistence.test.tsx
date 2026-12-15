@@ -54,6 +54,7 @@ vi.mock("@/lib/docx-engine", () => ({ openDocx: () => Promise.resolve({}) }));
 vi.mock("@/lib/docx-editor", () => ({
   docxExtensions: () => [],
   docxContent: () => ({}),
+  docxDocumentNode: (editor: { schema: { nodeFromJSON: (json: unknown) => unknown } }) => editor.schema.nodeFromJSON({}),
   docxGeometry: (...args: unknown[]) => mocks.docxGeometry(...args),
   docxNotes: () => [],
   docxStyleSheet: () => "",

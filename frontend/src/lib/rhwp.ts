@@ -70,6 +70,17 @@ export async function convertHwpToHwpx(bytes: Uint8Array): Promise<Uint8Array<Ar
   }
 }
 
+/** HWPX를 엔진으로 열어 옛 HWP(5.0 바이너리)로 쓴다. */
+export async function convertHwpxToHwp(bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+  const mod = await loadRhwp();
+  const doc: HwpDocumentType = new mod.HwpDocument(bytes);
+  try {
+    return new Uint8Array(doc.exportHwp());
+  } finally {
+    doc.free();
+  }
+}
+
 export function isHwpFile(file: File): boolean {
   return /\.hwp$/i.test(file.name);
 }

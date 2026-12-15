@@ -19,6 +19,13 @@ consumes the build-only snapshot before signing. The published manifest hashes
 license texts, which code signing does not change.
 
 Desktop builds use the uv-managed version in `scripts/python-version.txt`.
+The same version number maps to different python-build-standalone builds depending
+on the uv release: for CPython 3.13.18, uv 0.13.6 and 0.13.7 download build 20261026
+(the reviewed one: OpenSSL 3.5.9, SQLite 3.53.1, Expat 2.9.0), uv 0.13.8 downloads
+20261110 and uv 0.13.15 downloads 20261211 (its macOS arm64 build reports OpenSSL 3.5.10,
+SQLite 3.55.0 and Expat 2.11.0).
+Packaging stops on a build that differs from the reviewed inventory, so the release
+workflow pins uv 0.13.7. Refresh the inventory before moving to a newer uv.
 PostgreSQL native drivers are excluded; shared SQLAlchemy types remain available.
 Next's unused HTTP image optimizer is disabled through supported configuration,
 and sharp/libvips and the build-only SWC compiler are not distributed. Document

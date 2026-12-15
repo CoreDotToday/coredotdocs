@@ -6,19 +6,20 @@
 // 쪽 사이 띠를 그린다. 서식 막대는 FormatSource로 마크·문단 속성을 읽고 쓴다.
 import "@genoffice/docs-renderer/styles.scoped.css";
 import { Editor, Extension, type JSONContent } from "@tiptap/core";
+import type { Node as PmDocNode } from "@tiptap/pm/model";
 import { editorExtensions } from "@genoffice/docs-renderer/editor/extensions";
 import { blocksToPmDoc, pmDocOptions, pmDocToSavePlan, type PmNode } from "@genoffice/docs-renderer/editor/convert";
 import { setModuleLang } from "@genoffice/docs-renderer/i18n/locale";
 import { canvasGeometry, commitHfEdit, commitNoteEdit, paginateCanvas, pendingSaveOptions, resetColumnPasses, startStripEdit, type CanvasGeometry, type CanvasPagination } from "@genoffice/docs-renderer/cdd-canvas-pagination";
 import { docBodyFont, docStyleCss, docThemeCss } from "@genoffice/docs-renderer/doc-style-css";
 import { newWidthPassState, paperWidthPx } from "@genoffice/docs-renderer/pagination-sections";
-import type { SectionSettings } from "@genoffice/docx-engine";
+import type { SaveBlock, SectionSettings } from "@genoffice/docx-engine";
 import { saveDocxBytes, sectionsOf, visibleBlocks, type DocxModel } from "./docx-engine";
 import type { CharMods, FormatSource, ParaMods, ToggleKind } from "./format-source";
 import type { FormatState, StudioContext } from "./studio";
 import { buildDocxPrintHtml, embedPrintResources, screenStyleSheet } from "./docx-print";
 
-export const DOCX_ENGINE = "tiptap 3.31 + genoffice docx-engine (8ab58a5)";
+export const DOCX_ENGINE = "tiptap 3.31 + genoffice docx-engine (7df0a4b)";
 export type { DocxModel, CanvasGeometry };
 
 /**
@@ -42,6 +43,72 @@ export function docxExtensions() {
 /** 모델 → ProseMirror 문서 JSON. */
 export function docxContent(model: DocxModel): JSONContent {
   return blocksToPmDoc(visibleBlocks(model), sectionsOf(model), pmDocOptions(model)) as JSONContent;
+}
+
+/**
+ * 왕복이 완전하지 않은 블록 — 고치지 않았는데도 저장 계획이 "바뀌었다"고 보는 맨 위 블록 — 의 docxIndex → 읽은 직후의 노드 JSON.
+ * 변환(블록 → 편집기 노드 → 블록)이 일부 서식(예: 줄 격자 규칙, 최소 줄 간격 0)을 똑같이 되돌리지 못하면 그 블록은 저장할 때마다
+ * 다시 만들어져 원본 XML을 잃는다. 읽은 직후의 모양을 기억해 두었다가, 저장할 때 그대로면 원본 XML을 쓴다 (restoreUntouched).
+ */
+const unstableBlocks = new WeakMap<DocxModel, Map<number, string>>();
+
+function rememberUnstable(model: DocxModel, doc: PmNode): void {
+  const found = new Map<number, string>();
+  unstableBlocks.set(model, found);
+  let plan: ReturnType<typeof pmDocToSavePlan>;
+  try {
+    plan = pmDocToSavePlan(doc, model.blocks);
+  } catch {
+    return; // 계획을 세우지 못하는 문서는 보호 없이 예전처럼 저장한다
+  }
+  if (plan.changedCount === 0) return;
+  const kept = new Set<number>();
+  for (const block of plan.saveBlocks) if (block.kind === "original") kept.add(block.docxIndex);
+  const nodesAt = new Map<number, PmNode[]>();
+  for (const node of doc.content ?? []) {
+    const index = node.attrs?.docxIndex;
+    if (typeof index === "number") nodesAt.set(index, [...(nodesAt.get(index) ?? []), node]);
+  }
+  for (const [index, nodes] of nodesAt) {
+    if (kept.has(index) || nodes.length !== 1) continue;
+    // 여러 블록에 걸친 콘텐츠 컨트롤의 껍데기는 저장 계획이 블록 사이에서 옮겨 적는다: 그 구성원은 계획에 맡긴다
+    const originals = model.blocks.filter((b) => b.docxIndex === index && !b.hidden);
+    if (originals.length !== 1 || originals[0].sdtShell) continue;
+    found.set(index, JSON.stringify(nodes[0]));
+  }
+}
+
+/** 저장 계획에서, 읽은 뒤로 손대지 않은 "왕복이 완전하지 않은 블록"을 원본 그대로로 되돌린다. 되돌린 수를 돌려준다. */
+function restoreUntouched(saveBlocks: SaveBlock[], doc: PmNode, model: DocxModel): number {
+  const pristine = unstableBlocks.get(model);
+  if (!pristine?.size) return 0;
+  const now = new Map<number, string | null>();
+  for (const node of doc.content ?? []) {
+    const index = node.attrs?.docxIndex;
+    if (typeof index !== "number" || !pristine.has(index)) continue;
+    now.set(index, now.has(index) ? null : JSON.stringify(node)); // 나뉘어 둘이 됐으면 손댄 것이다
+  }
+  const refs = new Map<number, number>();
+  for (const block of saveBlocks) if ("docxIndex" in block && typeof block.docxIndex === "number") refs.set(block.docxIndex, (refs.get(block.docxIndex) ?? 0) + 1);
+  let restored = 0;
+  for (let i = 0; i < saveBlocks.length; i++) {
+    const block = saveBlocks[i];
+    if (block.kind !== "generated" || typeof block.docxIndex !== "number") continue;
+    if (refs.get(block.docxIndex) !== 1 || now.get(block.docxIndex) !== pristine.get(block.docxIndex)) continue;
+    saveBlocks[i] = { kind: "original", docxIndex: block.docxIndex };
+    restored += 1;
+  }
+  return restored;
+}
+
+/**
+ * 모델 → 편집기에 넣을 문서 노드. 넣기 직전의 모양을 기억해, 손대지 않은 블록이 저장 때 다시 만들어지지 않게 한다.
+ * 편집기에 내용을 넣을 때는 docxContent 대신 이것을 쓴다.
+ */
+export function docxDocumentNode(editor: Editor, model: DocxModel): PmDocNode {
+  const node = editor.schema.nodeFromJSON(docxContent(model));
+  rememberUnstable(model, node.toJSON() as PmNode);
+  return node;
 }
 
 /** 첫 구역의 용지 설정 (쪽 크기·여백, 트윕). */
@@ -73,10 +140,12 @@ export function docxNotes(model: DocxModel): { kind: "footnote" | "endnote"; no:
  * changed = 다시 만든/지운 블록 수 + 고친 머리말·각주 (0이면 원본과 같은 내용).
  */
 export async function exportDocx(editor: Editor, model: DocxModel, pageCount: number, geo?: CanvasGeometry | null): Promise<{ bytes: Uint8Array; changed: number }> {
-  const plan = pmDocToSavePlan(editor.getJSON() as PmNode, model.blocks);
+  const doc = editor.getJSON() as PmNode;
+  const plan = pmDocToSavePlan(doc, model.blocks);
+  const restored = restoreUntouched(plan.saveBlocks, doc, model);
   const pending = geo ? pendingSaveOptions(geo) : null;
   const bytes = await saveDocxBytes(model, plan.saveBlocks, { pageCount, newPictures: Object.keys(plan.newPictures).length > 0 ? plan.newPictures : undefined, ...(pending ?? {}) });
-  return { bytes, changed: plan.changedCount + plan.deletedCount + (pending ? 1 : 0) };
+  return { bytes, changed: plan.changedCount - restored + plan.deletedCount + (pending ? 1 : 0) };
 }
 
 /** 머리말·꼬리말 띠를 그 자리에서 고친다 (두 번 클릭). 고친 띠는 같은 부분을 쓰는 모든 쪽에 보이고 본문과 함께 저장된다. */

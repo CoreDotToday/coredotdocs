@@ -441,6 +441,7 @@ test("Word 쪽 화면: 머리말·꼬리말을 그 자리에서 고치고, 각�
   await expect(head).toContainText("시험 머리말");
   await head.dblclick();
   await expect(view.locator(".page-hf-editing")).toHaveCount(1);
+  await expect(view.locator(".page-hf-editing:focus-within")).toHaveCount(1); // 띠 편집기가 초점을 받은 뒤에 친다 (아래 꼬리말과 같다: 먼저 치면 첫 글자가 빠진다)
   await page.keyboard.press("End");
   await page.keyboard.type(" 고침");
   await view.locator(".ProseMirror p", { hasText: "첫 구역 3번" }).click();

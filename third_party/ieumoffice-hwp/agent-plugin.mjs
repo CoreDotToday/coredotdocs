@@ -1,5 +1,7 @@
 // Derived from IeumOffice apps/hwp/studio-plugin/agent-plugin.mjs (Apache-2.0, see ./LICENSE, ./NOTICE, ./ORIGIN.md).
 // coredotdocs changes: identifiers only (plugin id, ext: command ids, CSS class). Behaviour is upstream's.
+// Brought forward from later upstream commits (ORIGIN.md lists them): onDocumentEdit (page-local typing counts as
+// the user's change) and savedCopiesAgree (the two-copy check for a .hwp whose page count read back differs).
 /**
  * The app's own plugin inside the rhwp-studio editor: the document operations
  * the AI panel needs, done on the editor's live document.
@@ -14,6 +16,8 @@
  *
  * Everything returned crosses to the app renderer by structured clone.
  */
+
+import { savedCopiesAgree } from './save-readback.mjs'
 
 export const AGENT_PLUGIN_ID = 'coredotdocs-agent'
 
@@ -1867,6 +1871,48 @@ function withPortableWidths(doc, fn) {
   }
 }
 
+/** What the studio tells a 'document-mutated' for that is no edit: a deferred layout finished. */
+const LAYOUT_ONLY_MUTATIONS = new Set(['input-handler-resumable-pagination'])
+
+/**
+ * Calls `fn` once for every edit of the document, whoever made it; answers the function that
+ * stops it. Everything in this plugin that follows the document listens here, not to one event:
+ * the studio tells of an edit as 'document-changed', but typing that redraws only its page
+ * (input-handler.ts afterPageLocalEdit) fires 'document-mutated' and 'document-page-invalidated'
+ * alone, and in a document of more than 30 pages no layout follows that would say it changed.
+ * Most edits fire both, the mutation first, in the same task: the 'document-changed' right after
+ * a mutation that was told is that same edit. The mutation a finished deferred layout fires is
+ * no edit (its 'document-changed' is told as before). `fn` runs while the event is told, so what
+ * it reads of the plugin's state (its own change running) is as it was then.
+ */
+function onDocumentEdit(host, fn) {
+  let told = false
+  const offMutated = host.events.on('document-mutated', (reason) => {
+    if (LAYOUT_ONLY_MUTATIONS.has(reason)) return
+    told = true
+    queueMicrotask(() => {
+      told = false
+    })
+    fn()
+  })
+  const offChanged = host.events.on('document-changed', () => {
+    if (told) {
+      told = false
+      return
+    }
+    fn()
+  })
+  return () => {
+    for (const off of [offMutated, offChanged]) {
+      try {
+        if (typeof off === 'function') off()
+      } catch {
+        // the host already took it off
+      }
+    }
+  }
+}
+
 export const agentPlugin = {
   id: AGENT_PLUGIN_ID,
   apiVersion: 1,
@@ -1888,7 +1934,7 @@ export const agentPlugin = {
     let text = null
     // the places this plugin changed since the panel last cleared them, as they are now
     let marks = []
-    host.events.on('document-changed', () => {
+    onDocumentEdit(host, () => {
       text = null
       if (!own) {
         foreign += 1
@@ -2203,6 +2249,9 @@ export const agentPlugin = {
 
     return {
       foreignChanges: () => foreign,
+
+      /** Whether the document, written as .hwp and as .hwpx, opens as the same whole document. */
+      savedCopiesAgree: guarded(() => host.read((doc) => savedCopiesAgree(doc, doc.constructor))),
 
       /** The whole document as plain text, table cells included, in reading order. */
       readText: guarded(() => {

@@ -249,7 +249,7 @@ export function StartScreen() {
                 {icons.spark} AI 연결
               </h2>
               <p className="muted">
-                문서 화면의 <b>AI 패널</b>에 core.today API 키(cdt_…)를 넣으면 Claude·GPT·Gemini와 대화하며 고칠 수 있습니다. 외부 AI 앱은 MCP로 이 편집기의 도구 20개를 씁니다.
+                문서 화면의 <b>AI 패널</b>에 core.today API 키(cdt_…)를 넣으면 Claude·GPT·Gemini와 대화하며 고칠 수 있습니다. 외부 AI 앱은 MCP로 이 편집기의 도구(읽기·편집·표·서식)를 씁니다.
               </p>
               {desktop ? (
                 <div className="ai-buttons">

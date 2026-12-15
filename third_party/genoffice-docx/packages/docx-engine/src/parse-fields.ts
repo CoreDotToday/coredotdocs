@@ -1,4 +1,5 @@
 // Field-code display (PAGE, TOC, REF, ...) and TOC entry numbering.
+import { fieldInstructionOfXml, fieldSwitchArg, parseFieldInstruction } from './field-switches'
 import { inlineEqFieldResults } from './eq-field'
 import { computeListMarkers, type ListItemRef } from './list-markers'
 import { decodeEntities, plainText } from './parse-xml-text'
@@ -42,20 +43,80 @@ export function tocLevelOf(styleId: string, styles?: Map<string, StyleInfo>): nu
   const m =
     /^TOC ?([1-9])$/i.exec(styleId) ?? /^toc ?([1-9])$/i.exec(styles?.get(styleId)?.name ?? '')
   if (m) return parseInt(m[1], 10)
-  // table-of-figures entries (TOC \c field results) are level-1 toc lines
+  const name = styles?.get(styleId)?.name ?? ''
+  // table-of-figures entries (TOC \c field results) and a table of authorities'
+  // heading (TOA field results) are level-1 toc lines
   if (
-    /^TableofFigures$/i.test(styleId) ||
-    /^table of figures$/i.test(styles?.get(styleId)?.name ?? '')
+    /^(TableofFigures|TOAHeading)$/i.test(styleId) ||
+    /^(table of figures|toa heading)$/i.test(name)
   )
     return 1
+  // its entries sit one level in, under the heading
+  if (/^TableofAuthorities$/i.test(styleId) || /^table of authorities$/i.test(name)) return 2
   return null
+}
+
+/** index entry level: styleId "Index1" (Word) / "Index 1", or the style's name "index 1" */
+export function indexLevelOf(styleId: string, styles?: Map<string, StyleInfo>): number | null {
+  const m =
+    /^Index ?([1-9])$/i.exec(styleId) ?? /^index ([1-9])$/i.exec(styles?.get(styleId)?.name ?? '')
+  return m ? parseInt(m[1], 10) : null
+}
+
+const RUN_TAB = /<w:tab\s*[/]>|<w:tab>\s*<[/]w:tab>/
+
+/**
+ * An entry of an index whose page number sits behind a tab (INDEX \e with a
+ * tab): a table line like a TOC entry. Entries with the page after a comma,
+ * run-in lines and letter headings have no tab and stay ordinary text.
+ */
+export function isIndexTabEntry(xml: string, styles?: Map<string, StyleInfo>): boolean {
+  const styleId = tagAttr(xml, 'w:pStyle', 'w:val') ?? ''
+  return indexLevelOf(styleId, styles) !== null && RUN_TAB.test(xml)
+}
+
+/**
+ * Follows the document's top-level elements in order: the returned function
+ * says whether the element it is given lies in the result of an INDEX field.
+ */
+export function indexFieldTracker(): (xml: string) => boolean {
+  let open = false
+  let depth = 0
+  return (xml) => {
+    if (!open) {
+      if (!/<w:instrText[^>]*>\s*INDEX[\s\\<]/.test(xml)) return false
+      open = true
+      depth = 0
+    }
+    depth += (xml.match(/w:fldCharType="begin"/g) ?? []).length
+    depth -= (xml.match(/w:fldCharType="end"/g) ?? []).length
+    if (depth <= 0) open = false
+    return true
+  }
 }
 
 const TAB_LEADERS = ['none', 'dot', 'hyphen', 'underscore', 'heavy', 'middleDot'] as const
 
-/** leader of the entry's page-number tab: the last right stop of the direct
- *  w:tabs (a stop without w:leader is a bare tab), else of the style's stops */
-function tocLeaderOf(pPr: string, style?: StyleInfo): TabStop['leader'] | undefined {
+/** style (or inherited) stops minus the ones the paragraph's own w:tabs clear */
+function styleStopsOf(pPr: string, style?: StyleInfo, inheritedStops: TabStop[] = []): TabStop[] {
+  const tabsXml = /<w:tabs>[\s\S]*?<\/w:tabs>/.exec(pPr)?.[0]
+  const cleared = new Set<number>()
+  if (tabsXml)
+    for (const m of tabsXml.matchAll(/<w:tab\s[^>]*\/>/g)) {
+      if (!/\sw:val=(?:"clear"|'clear')/.test(m[0])) continue
+      const pos = Number(/\sw:pos=(?:"([^"]+)"|'([^']+)')/.exec(m[0])?.slice(1, 3).find(Boolean))
+      if (Number.isFinite(pos)) cleared.add(pos)
+    }
+  return (style?.display?.tabStops ?? inheritedStops).filter((t) => !cleared.has(t.pos))
+}
+
+/** the page number's right tab stop: the last direct right stop (a stop without
+ *  w:leader is a bare tab), else the style's (or inherited) unless cleared */
+function tocRightTabOf(
+  pPr: string,
+  style?: StyleInfo,
+  inheritedStops: TabStop[] = [],
+): { leader: TabStop['leader']; pos?: number } | undefined {
   const tabsXml = /<w:tabs>[\s\S]*?<\/w:tabs>/.exec(pPr)?.[0]
   if (tabsXml) {
     const rights = Array.from(tabsXml.matchAll(/<w:tab\s[^>]*\/>/g), (m) => m[0]).filter((t) =>
@@ -64,11 +125,43 @@ function tocLeaderOf(pPr: string, style?: StyleInfo): TabStop['leader'] | undefi
     const last = rights[rights.length - 1]
     if (last) {
       const v = /\sw:leader=(?:"([^"]+)"|'([^']+)')/.exec(last)?.slice(1, 3).find(Boolean) ?? 'none'
-      return (TAB_LEADERS as readonly string[]).includes(v) ? (v as TabStop['leader']) : 'none'
+      const pos = Number(/\sw:pos=(?:"([^"]+)"|'([^']+)')/.exec(last)?.slice(1, 3).find(Boolean))
+      return {
+        leader: (TAB_LEADERS as readonly string[]).includes(v) ? (v as TabStop['leader']) : 'none',
+        ...(Number.isFinite(pos) && pos > 0 ? { pos } : {}),
+      }
     }
   }
-  const stop = style?.display?.tabStops?.filter((t) => t.val === 'right').pop()
-  return stop ? (stop.leader ?? 'none') : undefined
+  const stop = styleStopsOf(pPr, style, inheritedStops)
+    .filter((t) => t.val === 'right')
+    .pop()
+  if (stop)
+    return {
+      leader: stop.leader ?? 'none',
+      ...(stop.pos > 0 && !stop.rel ? { pos: stop.pos } : {}),
+    }
+  // a cleared right stop leaves the tab on Word's default stops: no leader
+  const cleared = (style?.display?.tabStops ?? inheritedStops).some((t) => t.val === 'right')
+  return cleared ? { leader: 'none' } : undefined
+}
+
+/** position (twips, from the column edge) of the first left tab stop the outline number's
+ *  tab jumps to: direct w:tabs, else the style's. Word starts the title there */
+function tocNumTabOf(
+  pPr: string,
+  style?: StyleInfo,
+  inheritedStops: TabStop[] = [],
+): number | undefined {
+  const tabsXml = /<w:tabs>[\s\S]*?<\/w:tabs>/.exec(pPr)?.[0]
+  if (tabsXml) {
+    for (const m of tabsXml.matchAll(/<w:tab\s[^>]*\/>/g)) {
+      if (!/\sw:val=(?:"left"|'left')/.test(m[0])) continue
+      const pos = Number(/\sw:pos=(?:"([^"]+)"|'([^']+)')/.exec(m[0])?.slice(1, 3).find(Boolean))
+      if (Number.isFinite(pos) && pos > 0) return pos
+    }
+  }
+  const stop = styleStopsOf(pPr, style, inheritedStops).find((t) => t.val === 'left' && t.pos > 0)
+  return stop?.pos
 }
 
 const CJK_INK_RE = /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/
@@ -121,8 +214,12 @@ export function directParaGeometry(
   return {
     ...(direct('spaceBefore') ? { spaceBeforeTwips: eff.spacing.before } : {}),
     ...(direct('spaceAfter') ? { spaceAfterTwips: eff.spacing.after } : {}),
-    ...(direct('spaceBeforeAuto') && eff.spacing.beforeAuto ? { spaceBeforeAuto: true } : {}),
-    ...(direct('spaceAfterAuto') && eff.spacing.afterAuto ? { spaceAfterAuto: true } : {}),
+    ...((direct('spaceBeforeAuto') || direct('spaceBefore')) && eff.spacing.beforeAuto
+      ? { spaceBeforeAuto: true }
+      : {}),
+    ...((direct('spaceAfterAuto') || direct('spaceAfter')) && eff.spacing.afterAuto
+      ? { spaceAfterAuto: true }
+      : {}),
     ...(direct('indentLeft') ? { indentLeftTwips: eff.indent.left } : {}),
     ...(direct('indentRight') ? { indentRightTwips: eff.indent.right } : {}),
     ...(direct('indentFirstLine') ? { indentFirstLineTwips: eff.indent.firstLine } : {}),
@@ -142,16 +239,28 @@ export function directLineOf(
   }
 }
 
+/** direct line rule, else the paragraph style's fixed one (an auto multiple cascades via CSS) */
+function tocLineOf(eff: EffectivePPr): ReturnType<typeof directLineOf> {
+  const direct = directLineOf(eff)
+  const line = eff.spacing.line
+  if (direct.lineRule || eff.source.line !== 'paraStyle' || !line || line.rule === 'auto')
+    return direct
+  return { lineRule: line.rule, lineRawTwips: line.raw }
+}
+
 /** compat flag the renderer's spacing helper reads instead of its module global */
 export function additiveSpacingOf(ctx: ResolveCtx): Pick<FieldDisplay, 'additiveSpacing'> {
   return ctx.compat.additiveParaSpacing ? { additiveSpacing: true } : {}
 }
 
-/** a TOC entry Word wrote without TOC styles: PAGEREF page number behind a right tab stop */
-function unstyledTocEntry(xml: string, pPr: string): boolean {
+/** a TOC entry Word wrote without TOC styles: PAGEREF page number behind a right tab stop.
+ *  The stop may come from a style that is not named "toc N" (custom or localized TOC
+ *  styles); then a run-level tab must also be there, the one the page number sits behind. */
+function unstyledTocEntry(xml: string, pPr: string, inheritedStops: TabStop[]): boolean {
+  if (!/<w:instrText[^>]*>\s*PAGEREF\s/.test(xml)) return false
+  if (/<w:tabs>[\s\S]*?<w:tab\s[^>]*w:val=(?:"right"|'right')/.test(pPr)) return true
   return (
-    /<w:instrText[^>]*>\s*PAGEREF\s/.test(xml) &&
-    /<w:tabs>[\s\S]*?<w:tab\s[^>]*w:val=(?:"right"|'right')/.test(pPr)
+    inheritedStops.some((t) => t.val === 'right') && /<w:tab\s*[/]>|<w:tab>\s*<[/]w:tab>/.test(xml)
   )
 }
 
@@ -189,10 +298,61 @@ function resultRuns(
   return out
 }
 
+/** the runs that make up a TOC line's page text, when one of them is directly bold or italic */
+function tocPageRuns(runs: ResultRun[], right: string): FieldDisplay['rightRuns'] {
+  const out: NonNullable<FieldDisplay['rightRuns']> = []
+  let rest = right
+  for (let i = runs.length - 1; i >= 0 && rest !== ''; i--) {
+    const { text, run } = runs[i]
+    if (text === '') continue
+    if (!rest.endsWith(text)) return undefined
+    rest = rest.slice(0, rest.length - text.length)
+    out.unshift({
+      text,
+      ...(run.bold && run.source.bold === 'direct' ? { bold: true } : {}),
+      ...(run.italic && run.source.italic === 'direct' ? { italic: true } : {}),
+    })
+  }
+  return rest === '' && out.some((r) => r.bold || r.italic) ? out : undefined
+}
+
+/** first inked run after the outline number of a TOC line */
+function tocTitleLead(runs: ResultRun[], num: string): ResultRun | undefined {
+  let rest = num.replace(/\s/g, '').length
+  for (const r of runs) {
+    const ink = r.text.replace(/\s/g, '').length
+    // a run holding the number and the title behind a tab is the title's run too
+    if (ink > Math.max(rest, 0)) return r
+    rest -= ink
+  }
+  return undefined
+}
+
+/** the runs that make up a TOC line's title, when one of them is directly bold, italic or underlined */
+function tocTitleRuns(runs: ResultRun[], left: string): FieldDisplay['leftRuns'] {
+  const out: NonNullable<FieldDisplay['leftRuns']> = []
+  let rest = left
+  for (const { text, run } of runs) {
+    if (rest === '') break
+    if (text === '') continue
+    if (!rest.startsWith(text)) return undefined
+    rest = rest.slice(text.length)
+    out.push({
+      text,
+      ...(run.bold && run.source.bold === 'direct' ? { bold: true } : {}),
+      ...(run.italic && run.source.italic === 'direct' ? { italic: true } : {}),
+      ...(run.underline && run.source.underline === 'direct' ? { underline: true } : {}),
+    })
+  }
+  return rest === '' && out.some((r) => r.bold || r.italic || r.underline) ? out : undefined
+}
+
 export function fieldDisplayOf(
   xml: string,
   styles?: Map<string, StyleInfo>,
   resolver?: ResolveCtx,
+  /** the paragraph lies in the result of an INDEX field */
+  inIndex = false,
 ): FieldDisplay | undefined {
   const ctx = resolverOrBare(resolver)
   const styleId = tagAttr(xml, 'w:pStyle', 'w:val') ?? ''
@@ -202,8 +362,23 @@ export function fieldDisplayOf(
   const line = directLineOf(eff)
   const additive = additiveSpacingOf(ctx)
   const styledLevel = tocLevelOf(styleId, styles)
-  // unstyled entries indent through their own w:ind, styled ones through the level ladder
-  const tocLevel = styledLevel ?? (unstyledTocEntry(xml, pPr) ? 1 : null)
+  // unstyled entries indent through their own w:ind, styled ones through the level ladder;
+  // a TOC-styled paragraph without a tab run (title, spacer) is a plain line with no leader
+  const tabRun = /<w:tab\s*[/]>|<w:tab>\s*<[/]w:tab>|<w:delText(?:\s|>)/.test(xml)
+  const indexLevel = inIndex && isIndexTabEntry(xml, styles) ? indexLevelOf(styleId, styles) : null
+  const tocLevel =
+    styledLevel !== null && tabRun
+      ? styledLevel
+      : (indexLevel ?? (unstyledTocEntry(xml, pPr, eff.tabStops) ? (styledLevel ?? 1) : null))
+  if (indexLevel !== null) {
+    // one source of indent: the wrapper paints what the Index style carries, the entry body
+    // only what a direct w:ind adds to it, and the TOC level ladder never applies
+    const styleLeft =
+      resolveParagraphPropsXml(`<w:p><w:pPr><w:pStyle w:val="${styleId}"/></w:pPr></w:p>`, ctx)
+        .indent.left ?? 0
+    geometry.indentLeftTwips =
+      eff.source.indentLeft === 'direct' ? Math.max(0, (eff.indent.left ?? 0) - styleLeft) : 0
+  }
   if (styledLevel !== null) {
     delete geometry.indentLeftTwips
     delete geometry.indentRightTwips
@@ -222,20 +397,25 @@ export function fieldDisplayOf(
     // it spaced (<w:tab />) or paired (<w:tab></w:tab>): match those too, while
     // still excluding tab-stop definitions (<w:tab w:val=…/> in w:tabs).
     const re =
-      /<w:(?:t|delText)(?:\s[^>]*)?>([\s\S]*?)<[/]w:(?:t|delText)>|<w:tab\s*[/]>|<w:tab>\s*<[/]w:tab>/g
+      /<w:(?:t|delText)(?:\s[^>]*)?>([\s\S]*?)<[/]w:(?:t|delText)>|<w:(noBreakHyphen|softHyphen)\s*[/]>|<w:tab\s*[/]>|<w:tab>\s*<[/]w:tab>/g
     let m: RegExpExecArray | null
     while ((m = re.exec(deleted ? xml : live)) !== null) {
-      if (m[1] === undefined) segs.push('')
+      if (m[2] !== undefined)
+        segs[segs.length - 1] += m[2] === 'noBreakHyphen' ? '\u2011' : '\u00ad'
+      else if (m[1] === undefined) segs.push('')
       else segs[segs.length - 1] += m[1]
     }
     const right = segs.length > 1 ? segs.pop()! : ''
-    // a short space-free first segment at its own tab stop is the outline
-    // number; it renders in the num cell so the title stays clean for
-    // heading matching (toc-refresh keys on `left`)
+    const numTab = tocNumTabOf(pPr, styles?.get(styleId), eff.tabStops)
+    // a short first segment (spaced too when a left stop exists for it) is the outline
+    // number; it renders in the num cell so the title stays clean for heading matching
     let num: string | undefined
     if (segs.length > 1) {
       const first = decodeEntities(segs[0]).trim()
-      if (/^\S{1,15}$/.test(first)) {
+      if (
+        /^\S{1,15}$/.test(first) ||
+        (numTab !== undefined && /^\S(?:[^\t]{0,18}\S)?$/.test(first))
+      ) {
         num = first
         segs.shift()
       }
@@ -247,7 +427,10 @@ export function fieldDisplayOf(
     const anchor = /<w:hyperlink [^>]*w:anchor="([^"]+)"/.exec(xml)?.[1]
     // direct pPr/run metrics: Word sizes TOC lines by them while the style
     // (html2docx exports) often carries nothing
-    const leader = tocLeaderOf(pPr, styles?.get(styleId))
+    const rightTab = tocRightTabOf(pPr, styles?.get(styleId), eff.tabStops)
+    const leader = rightTab?.leader
+    const firstLine = eff.indent.firstLine ?? 0
+    const firstLineStart = (eff.indent.left ?? 0) + firstLine
     // font size from visible result runs only: field-machinery runs
     // (fldChar/instrText) often carry the target heading's size and would
     // inflate the whole line
@@ -257,27 +440,45 @@ export function fieldDisplayOf(
     // result runs' rPr (a Times bold TOC under a Calibri body), the paragraph
     // style alone often says nothing
     const lead = runs[0]
-    const font = lead ? (leadingRunFont(lead.run, lead.text) ?? '') : undefined
+    // a number run's own face draws the number only (Word: an Arial number before an
+    // Aptos title leaves the title and the line pitch on Aptos)
+    const titleLead = num ? tocTitleLead(runs, num) : lead
+    const font = titleLead ? (leadingRunFont(titleLead.run, titleLead.text) ?? '') : undefined
+    const numFont = num && lead ? leadingRunFont(lead.run, lead.text) : undefined
     const bold = lead?.run.source.bold === 'direct' && lead.run.bold
     const runStyleId = lead?.run.styleId
     let eaFont = runs.map((r) => cjkRunFont(r.run, r.text)).find((f) => f !== undefined)
     if (eaFont === font) eaFont = undefined
+    // the page number's own (often inherited) face: a Calibri page under a
+    // Century Gothic title deepens the line by Calibri's descent (Word probe)
+    const pageFont = right && runs.length > 1 ? runs[runs.length - 1].run.fonts.ascii : undefined
+    const rightRuns = tocPageRuns(runs, decodeEntities(right))
+    const leftRuns = num ? undefined : tocTitleRuns(runs, left)
     return {
       kind: 'tocLine',
       left,
       right: decodeEntities(right).trim(),
+      ...(leftRuns ? { leftRuns } : {}),
+      ...(rightRuns ? { rightRuns } : {}),
       level: tocLevel,
       ...(num ? { num } : {}),
+      // the number sits where the first line starts (left indent plus the first-line indent)
+      ...(num && numTab ? { numTabTwips: Math.max(0, numTab - firstLineStart) } : {}),
+      ...(firstLine ? { hangTwips: firstLine } : {}),
       ...(anchor ? { anchor } : {}),
       ...(deleted ? { deleted } : {}),
       ...(deleted && /<w:del\b[^>]*\/>/.test(pPr) ? { markDeleted: true } : {}),
       ...(sz > 0 ? { szHalfPoints: sz } : {}),
       ...(font ? { fontFamily: font } : {}),
       ...(font && eaFont ? { eaFontFamily: eaFont } : {}),
+      ...(font && pageFont && pageFont !== font ? { pageFontFamily: pageFont } : {}),
+      ...(numFont && numFont !== font ? { numFontFamily: numFont } : {}),
       ...(bold ? { bold } : {}),
       ...(runStyleId ? { runStyleId } : {}),
       ...(leader ? { leader } : {}),
-      ...line,
+      ...(rightTab?.pos ? { rightTabTwips: rightTab.pos } : {}),
+      ...(eff.bidi ? { bidi: true } : {}),
+      ...tocLineOf(eff),
       ...geometry,
       ...additive,
     }
@@ -287,7 +488,7 @@ export function fieldDisplayOf(
   if (visible === '' && /<w:br\s[^>]*w:type="page"/.test(xml)) {
     return { kind: 'pageBreak' }
   }
-  if (visible === '' && loneFieldEnd(xml)) {
+  if (visible === '' && (loneFieldEnd(xml) || styledLevel !== null)) {
     // the paragraph mark's size sets the empty line (the end run's rPr does not)
     const sz = directSize(eff.mark)
     return {
@@ -375,6 +576,33 @@ export function applyTocEntryNumbers(blocks: Block[], numbering: Map<string, Num
     const marker = markers[i]
     // bullets make no sense in front of a TOC entry; only ordered markers show
     if (marker && !/^[•◦▪➢❖✓]$/.test(marker)) fd.num = marker
+  }
+}
+
+const TABLE_FIELD_INSTR = /<w:instrText[^>]*>\s*(?:TOC|INDEX|TOA)[\s\\]/
+
+/**
+ * The lines of a table that is not linked to its targets (a TOC without \h,
+ * an index, a table of authorities) are plain text in Word: they take noLink,
+ * as the lines the editor generates for such a table do.
+ */
+export function applyTableLinkFlags(blocks: Block[]): void {
+  let depth = 0
+  let open: { noLink: boolean } | null = null
+  for (const block of blocks) {
+    const xml = block.originalXml
+    if (!xml) continue
+    if (!open) {
+      if (!TABLE_FIELD_INSTR.test(xml)) continue
+      const instr = parseFieldInstruction(fieldInstructionOfXml(xml))
+      open = { noLink: instr.keyword !== 'TOC' || fieldSwitchArg(instr, 'h') === undefined }
+      depth = 0
+    }
+    const fd = block.fieldDisplay
+    if (open.noLink && block.type === 'passthrough' && fd?.kind === 'tocLine') fd.noLink = true
+    depth += (xml.match(/w:fldCharType="begin"/g) ?? []).length
+    depth -= (xml.match(/w:fldCharType="end"/g) ?? []).length
+    if (depth <= 0) open = null
   }
 }
 

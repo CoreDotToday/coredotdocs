@@ -254,3 +254,24 @@ def test_push_revision_and_rename(client, doc_id, sample_hwpx):
     r = client.patch(f"/api/documents/{doc_id}", json={"title": "새 이름", "filename": "/Users/me/새 이름"})
     assert r.status_code == 200 and r.json()["filename"] == "새 이름.hwpx" and r.json()["title"] == "새 이름"
     assert client.get(f"/api/documents/{doc_id}").json()["title"] == "새 이름"
+
+
+def test_edit_that_leaves_the_document_as_it_was_makes_no_revision(client, doc_id):
+    """문서를 그대로 둔 편집은 편집이 아니다: 리비전을 만들지 않고, 되돌리기는 그 앞의 진짜 편집을 되돌린다."""
+    text, err = call(client, "replace_text", {"document_id": doc_id, "find": "hello", "replace": "world"})
+    assert not err and "리비전 2" in text
+    # 같은 글로 바꾸기 — 예전에는 "1곳을 바꿨습니다 → 리비전 3"이라고 답하고 빈 리비전을 만들었다
+    text, err = call(client, "replace_text", {"document_id": doc_id, "find": "world", "replace": "world"})
+    assert not err and "문서는 바뀌지 않았습니다" in text and "저장되었습니다" not in text
+    assert [r["seq"] for r in client.get(f"/api/documents/{doc_id}/revisions").json()] == [1, 2]
+    # 이미 굵은 글자를 다시 굵게
+    text, err = call(client, "format_text", {"document_id": doc_id, "find": "world", "bold": True})
+    assert not err and "리비전 3" in text
+    text, err = call(client, "format_text", {"document_id": doc_id, "find": "world", "bold": True})
+    assert not err and "문서는 바뀌지 않았습니다" in text
+    assert [r["seq"] for r in client.get(f"/api/documents/{doc_id}/revisions").json()] == [1, 2, 3]
+    # 되돌리기는 빈 리비전이 아니라 굵게 한 편집을 되돌린다
+    text, err = call(client, "undo_last_edit", {"document_id": doc_id})
+    assert not err
+    read, _ = call(client, "read_document", {"document_id": doc_id, "from": 3, "to": 3})
+    assert read.endswith("world")

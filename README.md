@@ -5,7 +5,8 @@
 [![CI](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml/badge.svg)](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**1.0.0 Windows x64** — [릴리스 노트](docs/releases/v1.0.0.md) · [검증 결과](docs/releases/v1.0.0-validation.md) · [GitHub 릴리스 및 다운로드](https://github.com/CoreDotToday/coredotdocs/releases).
+**1.1.0** — [릴리스 노트](docs/releases/v1.1.0.md) · [검증 기록](docs/releases/v1.1.0-validation.md). 설치 파일의 상태는 검증 기록의 "설치 파일"에 있습니다.
+받을 수 있는 설치 파일은 **1.0.0 Windows x64**입니다 — [릴리스 노트](docs/releases/v1.0.0.md) · [검증 결과](docs/releases/v1.0.0-validation.md) · [GitHub 릴리스 및 다운로드](https://github.com/CoreDotToday/coredotdocs/releases).
 
 > **English** — coredotdocs is an AI-assisted editor for Korean Hangul (HWPX/HWP) and Word (DOCX) documents.
 > It pairs a WYSIWYG editor (rhwp-studio for HWPX, Tiptap for DOCX) with an AI side panel and an MCP server,
@@ -58,7 +59,7 @@ pnpm build:win dir   # 설치 파일 없이 실행 폴더만
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-기본 출력은 `desktop/dist/coredotdocs-1.0.0-setup.exe`와 `desktop/dist/win-unpacked/coredotdocs.exe`입니다. 설치 없이 실행할 때나 실행 폴더를 옮길 때는 `win-unpacked` 전체를 함께 보관하세요.
+기본 출력은 `desktop/dist/coredotdocs-<버전>-setup.exe`와 `desktop/dist/win-unpacked/coredotdocs.exe`입니다. 설치 없이 실행할 때나 실행 폴더를 옮길 때는 `win-unpacked` 전체를 함께 보관하세요.
 
 Windows 1.0 설치 파일은 관리자 권한 없이 현재 사용자에게 설치하며, 기본 위치는 `%LOCALAPPDATA%\Programs\coredotdocs`입니다. 설치 폴더 선택 화면 없이 진행하고, 기존 현재 사용자 설치를 업그레이드할 때는 등록된 설치 위치를 유지합니다. 문서 사본과 로그는 `%APPDATA%\coredotdocs`에 보관합니다.
 
@@ -79,7 +80,11 @@ $env:OUT_DIR = $null
 node desktop/scripts/smoke-app-win.cjs desktop/dist-next/win-unpacked/coredotdocs.exe
 ```
 
-macOS·Linux용 셸 스크립트도 있습니다. 현재 공개 배포 검증과 Python 네이티브 라이브러리 고지 검증은 Windows x64만 완료했습니다. 다른 플랫폼은 해당 플랫폼의 실제 런타임 구성과 고지를 검토하여 `desktop/licenses/python-runtime-3.13.18.json`에 검증 자료를 추가하기 전까지 패키징을 중단합니다. 기존 Mac DMG는 이번 공개 릴리스에 포함하지 않습니다. 검토 후 사용하는 빌드 명령은 다음과 같습니다:
+Windows PC 없이 설치 파일을 만들려면 GitHub Actions의 `release-build` 워크플로를 수동으로 실행합니다(`.github/workflows/release-build.yml`): Windows 러너에서 같은 `pnpm build:win`으로 빌드하고, 위 점검과 MCP 점검·설치·제거 시험을 통과한 설치 파일과 SHA-256을 산출물로 남깁니다.
+
+빌드는 uv가 내려받는 Python 3.13.18을 쓰는데, 같은 버전 번호라도 uv 버전에 따라 다른 python-build-standalone 빌드가 내려옵니다. 패키징의 라이선스 검사는 검토한 빌드(20261026)와 다르면 멈춥니다. **uv 0.13.6 또는 0.13.7**이 그 빌드를 줍니다(워크플로는 0.13.7로 고정). 더 새 uv로 빌드하려면 `desktop/licenses/README.md`의 절차로 고지 목록을 먼저 갱신합니다.
+
+macOS·Linux용 셸 스크립트도 있습니다. 현재 공개 배포 검증과 Python 네이티브 라이브러리 고지 검증은 Windows x64만 완료했습니다. 다른 플랫폼은 해당 플랫폼의 실제 런타임 구성과 고지를 검토하여 `desktop/licenses/python-runtime-3.13.18.json`에 검증 자료를 추가하기 전까지 패키징을 중단합니다. 기존 Mac DMG는 공개 릴리스에 포함하지 않습니다. 1.1.0에서 Apple Silicon Mac으로 빌드해 보면 패키징은 그 검사에서 멈추고(의도한 동작), 그 직전까지 조립된 앱은 기능 점검(내장 서버·화면·도움말·HWPX/DOCX 생성과 읽기·HWP 변환·PDF 저장)을 통과합니다 — [검증 기록](docs/releases/v1.1.0-validation.md). 패키지 점검 스크립트(`smoke-app-win.cjs`·`smoke-mcp-win.cjs`)는 이름과 달리 macOS의 `.app`에도 씁니다. 검토 후 사용하는 빌드 명령은 다음과 같습니다:
 
 ```bash
 cd desktop
@@ -169,6 +174,8 @@ cd backend && uv run pytest                      # 엔진·레지스트리·MCP 
 cd frontend && pnpm test && pnpm typecheck && pnpm lint
 cd frontend && pnpm test:genoffice               # third_party/genoffice-docx 엔진 자체 테스트
 cd frontend && pnpm test:e2e                     # Playwright: 문서 열기 → AI 편집 반영 → 되돌리기 → 저장 등
+node --test desktop/scripts/*.test.cjs           # 데스크톱: IPC 신뢰 경계·파일 접근 허가·라이선스 묶음·보관본 복사
+node scripts/check-third-party.mjs               # Apache 파생 코드의 경계, 다시 가져올 때 거는 로컬 패치가 빠지지 않았는지
 ```
 
 백엔드 통합 테스트는 기본으로 PostgreSQL(`127.0.0.1:5441`)을 쓰며, `EDITOR_DATABASE_URL=sqlite:///…`로 SQLite에서도 돌릴 수 있습니다.
@@ -194,7 +201,8 @@ docs/               설계 기록
 
 ## 호환성과 한계
 
-- 이번 1.0.0에서는 실제 Windows Microsoft Word와 한컴오피스에서 시험 문서를 열고 재저장한 뒤 다시 읽는 왕복을 확인했습니다. 대상과 결과는 [검증 기록](docs/releases/v1.0.0-validation.md)에 있습니다. 모든 문서의 완전한 호환성을 뜻하지는 않으며, macOS·Linux의 1.0.0 빌드는 아직 검증하지 않았습니다.
+- 1.0.0에서는 실제 Windows Microsoft Word와 한컴오피스에서 시험 문서를 열고 재저장한 뒤 다시 읽는 왕복을 확인했습니다. 대상과 결과는 [검증 기록](docs/releases/v1.0.0-validation.md)에 있습니다. 모든 문서의 완전한 호환성을 뜻하지는 않습니다. 1.1.0에서는 이 왕복 검사를 다시 하지 않았습니다(한글 편집 엔진은 1.0.0과 같은 rhwp 0.8.7이고, DOCX 엔진은 올렸습니다 — 무엇으로 확인했는지는 [1.1.0 검증 기록](docs/releases/v1.1.0-validation.md)).
+- macOS·Linux 배포 패키지는 없습니다. 위 "데스크톱 앱"의 설명대로 그 플랫폼의 네이티브 라이브러리 고지 검토가 먼저입니다.
 - DOCX의 HTML 조각(altChunk)은 변환하지 않고 미리보기로 보이며 저장할 때 그대로 남습니다. 미주는 문서 끝에 모아 보입니다.
 - 외부 편집과 입력이 겹쳐 복구 사본이 만들어졌다면 **시작 화면 → 이 앱의 문서**에서 이름에 ‘충돌 복구’가 들어간 문서를 열어 비교하고 필요한 내용을 옮기세요. 앱의 사본에 동기화하는 것과 원본 파일에 저장하는 것은 별개이며, 닫기 전에 `Ctrl+S`로 저장하세요.
 
@@ -204,7 +212,7 @@ docs/               설계 기록
 
 | 구성 | 라이선스 | 위치 |
 |---|---|---|
-| [GenOffice](https://github.com/genspark-ai/genoffice) docx-engine·docs 편집기 핵심 | Apache-2.0 | `third_party/genoffice-docx/` (가져온 범위는 `ORIGIN.md`) |
+| [GenOffice](https://github.com/genspark-ai/genoffice) docx-engine(2026-12-15)·docs 편집기 핵심(2026-10-23) | Apache-2.0 | `third_party/genoffice-docx/` (가져온 범위·다시 가져오는 절차는 `ORIGIN.md`) |
 | [IeumOffice](https://github.com/pblsketch/openoffice) 편집기 플러그인·빌드 스크립트 | Apache-2.0 | `third_party/ieumoffice-hwp/` |
 | [rhwp](https://github.com/edwardkim/rhwp) `@rhwp/core`·rhwp-studio 0.8.7 | MIT | 빌드할 때 받거나 빌드(저장소에 넣지 않음) |
 

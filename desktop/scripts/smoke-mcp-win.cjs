@@ -1,5 +1,5 @@
 // Exercise the packaged --mcp executable over standard newline-delimited JSON-RPC.
-// node desktop/scripts/smoke-mcp-win.cjs [path/to/coredotdocs.exe]
+// node desktop/scripts/smoke-mcp-win.cjs [path/to/coredotdocs.exe | path/to/coredotdocs.app]   (Windows and macOS)
 // Uses only generated documents and an isolated database; no external AI configuration or key.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -8,11 +8,9 @@ const net = require('node:net');
 const path = require('node:path');
 const readline = require('node:readline');
 
-const desktop = path.resolve(__dirname, '..');
+const { packagedPaths, assertSupportedPlatform, isMac } = require('./packaged-paths.cjs');
+const { desktop, executable, resources, backendDirectory, backendExecutable } = packagedPaths(process.argv[2]);
 const expectedVersion = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8')).version;
-const executable = path.resolve(process.argv[2] || path.join(desktop, 'dist', 'win-unpacked', 'coredotdocs.exe'));
-const backendDirectory = path.join(path.dirname(executable), 'resources', 'backend', 'editor-server');
-const backendExecutable = path.join(backendDirectory, 'editor-server.exe');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function bounded(promise, ms, label) {
@@ -99,7 +97,7 @@ function toolText(result) {
 }
 
 async function main() {
-  assert.equal(process.platform, 'win32');
+  assertSupportedPlatform();
   assert.ok(fs.existsSync(backendExecutable), `Missing packaged backend: ${backendExecutable}`);
   fs.mkdirSync(path.join(desktop, 'dist'), { recursive: true });
   const output = fs.mkdtempSync(path.join(desktop, 'dist', 'mcp-smoke-'));
@@ -113,7 +111,7 @@ async function main() {
   Object.assign(env, {
     EDITOR_HOST: '127.0.0.1', EDITOR_PORT: String(port), EDITOR_DATABASE_URL: `sqlite:///${path.join(output, 'test.db')}`,
     EDITOR_ALLOW_ANONYMOUS_TOOLS: 'false', EDITOR_LOG_LEVEL: 'warning',
-    EDITOR_NODE_BIN: executable, EDITOR_RHWP_DIR: path.join(path.dirname(executable), 'resources', 'web', 'public', 'rhwp-core'),
+    EDITOR_NODE_BIN: executable, EDITOR_RHWP_DIR: path.join(resources, 'web', 'public', 'rhwp-core'),
   });
   const backend = startChild([], env, path.join(output, 'backend.log'));
   backend.child.stdout.resume();
@@ -206,7 +204,7 @@ async function main() {
   }
   if (failure) throw failure;
   assert.deepEqual(report.cleanupErrors, []);
-  console.log('Windows packaged MCP smoke OK');
+  console.log(`${isMac ? 'macOS' : 'Windows'} packaged MCP smoke OK`);
 }
 
 main().catch((error) => { console.error(error.stack || error); process.exitCode = 1; });

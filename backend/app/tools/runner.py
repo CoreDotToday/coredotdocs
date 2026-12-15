@@ -255,11 +255,20 @@ def _dispatch(db: Session, name: str, args: dict, document_id: uuid.UUID | None,
         db.rollback()
         raise CommandError(problem, "UNEXPECTED_CHANGE")
     place = doc.place(result.blocks[0]) if result.blocks else None
-    rev = service.commit_edit(loaded, actor=actor, summary=result.text.split("\n")[0], command={"tool": name, "arguments": json_safe(args)}, blocks=result.blocks, place=place)
+    rev = service.commit_edit(loaded, actor=actor, summary=result.text.split("\n")[0], command={"tool": name, "arguments": json_safe(args)}, blocks=result.blocks, place=place, skip_unchanged=True)
+    if rev is None:
+        db.rollback()
+        return ToolResponse(UNCHANGED_TEXT), document_id
     verify = f"검증: {after.line()}" + ("" if after == before else f" (전: {before.line()})")
     note = f"\n주의: {font_note}" if font_note else ""
     return ToolResponse(f"{result.text}{note}\n→ 리비전 {rev.seq}로 저장되었습니다. 화면에 바로 반영되며, undo_last_edit로 되돌릴 수 있습니다.\n{verify}"), document_id
 
+
+#: 편집 도구가 문서를 그대로 두었을 때 AI에게 돌려주는 말. 오류가 아니다 — 다만 고쳤다고 말하거나 같은 호출을 되풀이하면 안 된다.
+UNCHANGED_TEXT = (
+    "문서는 바뀌지 않았습니다: 요청한 내용이 이미 그 상태입니다. 리비전을 만들지 않았으므로 되돌릴 것도 없습니다.\n"
+    "같은 호출을 되풀이하지 마세요. 다른 결과가 필요하면 read_document로 지금 내용을 확인한 뒤 고칠 곳과 값을 다시 정하세요."
+)
 
 PLUGIN_CODES = {"not_found": "TARGET_NOT_FOUND", "ambiguous": "AMBIGUOUS_TARGET", "no_such_occurrence": "OUT_OF_RANGE", "no_such_table": "OUT_OF_RANGE", "no_such_cell": "OUT_OF_RANGE", "no_such_line": "OUT_OF_RANGE", "no_such_field": "TARGET_NOT_FOUND", "occupied": "CELL_NOT_EMPTY", "holds_object": "HOLDS_OBJECT", "has_objects": "HOLDS_OBJECT", "has_fields": "HOLDS_OBJECT", "unsupported_place": "UNSUPPORTED", "in_table": "UNSUPPORTED", "nested": "UNSUPPORTED", "would_empty": "OUT_OF_RANGE", "no_such_style": "INVALID_ARGUMENT", "changed": "STALE_REVISION", "NONE": "TARGET_NOT_FOUND", "crosses_merged": "UNSUPPORTED", "named_cells": "UNSUPPORTED", "not_merged": "INVALID_ARGUMENT", "count": "INVALID_ARGUMENT", "none": "TARGET_NOT_FOUND", "unsupported": "UNSUPPORTED", "too_long": "UNSUPPORTED"}
 
@@ -290,7 +299,11 @@ def _run_live(db: Session, service: DocumentService, loaded, name: str, args: di
     text = str(res.get("text") or f"{name}을(를) 편집기에서 실행했습니다.")
     place = res.get("place") if isinstance(res.get("place"), dict) else None
     blocks = [int(b) for b in res.get("blocks", []) if isinstance(b, int)] if isinstance(res.get("blocks"), list) else []
-    rev, _changed = service.replace_content(document_id, req.data, actor=actor, summary=text.split("\n")[0][:200], source="editor-live", command={"tool": name, "arguments": json_safe(args), "live": True}, blocks=blocks, place=place, client=req.client or None)
+    head_before = service.head(service.get(document_id))
+    rev, changed = service.replace_content(document_id, req.data, actor=actor, summary=text.split("\n")[0][:200], source="editor-live", command={"tool": name, "arguments": json_safe(args), "live": True}, blocks=blocks, place=place, client=req.client or None)
+    if not changed and head_before.id == loaded.revision.id:
+        # 편집기가 실행했지만 내보낸 파일이 도구를 부르기 전의 머리와 같다: 고친 것이 없다 (그사이 편집기가 다른 내용을 올렸으면 판단하지 않는다)
+        return ToolResponse(UNCHANGED_TEXT)
     verify = f"검증: {after.line()}" + ("" if after == before else f" (전: {before.line()})")
     return ToolResponse(f"{text}\n→ 리비전 {rev.seq}로 저장되었습니다 (편집기에서 실행, 실행 취소 1단계). undo_last_edit로 되돌릴 수 있습니다.\n{verify}")
 

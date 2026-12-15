@@ -21,6 +21,7 @@ from lxml import etree
 from .errors import CommandError, EngineError
 from .hwpx_header import ALIGN_CODES, HeaderModel
 from .pagesetup import EDGES, PageSetup, apply_patch, from_unit, to_unit
+from .preview import BLANK_PNG, PREVIEW_IMAGE, PREVIEW_TEXT, is_blank_image, preview_text, refresh_hwpx_preview
 
 NS = {
     "hp": "http://www.hancom.co.kr/hwpml/2011/paragraph",
@@ -373,15 +374,22 @@ class HwpxDocument:
             self._entries[path] = etree.tostring(tree, xml_declaration=True, encoding="UTF-8", standalone=True)
         self._entries["Contents/header.xml"] = etree.tostring(self.header.tree, xml_declaration=True, encoding="UTF-8", standalone=True)
         self._entries["Contents/content.hpf"] = etree.tostring(self._hpf, xml_declaration=True, encoding="UTF-8", standalone=True)
-        self._entries["Preview/PrvText.txt"] = self.plain_text()[:4000].encode("utf-8")
-        if "Preview/PrvText.txt" not in self._order:
-            self._order.append("Preview/PrvText.txt")
+        # 미리보기는 본문의 사본이다: 글은 지금 본문에서 다시 뽑고, 고치기 전 첫 쪽을 찍은 그림은 비운다 (engine/preview.py)
+        self._entries[PREVIEW_TEXT] = preview_text(self.plain_text())
+        if PREVIEW_TEXT not in self._order:
+            self._order.append(PREVIEW_TEXT)
+        if PREVIEW_IMAGE in self._entries and not is_blank_image(self._entries[PREVIEW_IMAGE]):
+            self._entries[PREVIEW_IMAGE] = BLANK_PNG
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             ordered = (["mimetype"] if "mimetype" in self._entries else []) + [n for n in self._order if n != "mimetype"]
             for name in ordered:
                 zf.writestr(name, self._entries[name], compress_type=zipfile.ZIP_STORED if name == "mimetype" else zipfile.ZIP_DEFLATED)
         return buf.getvalue()
+
+    def with_fresh_preview(self, data: bytes) -> bytes:
+        """`data`(이 문서를 읽은 바이트)의 미리보기를 지금 본문에 맞춘 사본. 이미 맞으면 그대로 돌려준다."""
+        return refresh_hwpx_preview(data, self.plain_text())
 
     def plain_text(self) -> str:
         lines = []

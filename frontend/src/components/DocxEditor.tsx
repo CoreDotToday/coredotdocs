@@ -14,7 +14,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { api, ApiError, type Block, type LiveRequest } from "@/lib/api";
 import type { Editor } from "@tiptap/core";
-import { docxApplyChar, docxApplyPara, docxBlockElement, docxContent, docxContentChanged, docxExtensions, docxGeometry, docxNotes, docxPrintHtml, docxReplaceSelection, docxSelectionText, docxStyleSheet, docxFormatSource, DOCX_ENGINE, editFootnote, editStrip, exportDocx, footnoteText, paginateDocx, type CanvasGeometry, type DocxModel } from "@/lib/docx-editor";
+import { docxApplyChar, docxApplyPara, docxBlockElement, docxContentChanged, docxDocumentNode, docxExtensions, docxGeometry, docxNotes, docxPrintHtml, docxReplaceSelection, docxSelectionText, docxStyleSheet, docxFormatSource, DOCX_ENGINE, editFootnote, editStrip, exportDocx, footnoteText, paginateDocx, type CanvasGeometry, type DocxModel } from "@/lib/docx-editor";
 import { editorIndexOf, openDocx } from "@/lib/docx-engine";
 import type { EditorEvent } from "@/lib/format";
 import type { FormatSource } from "@/lib/format-source";
@@ -135,7 +135,7 @@ export function DocxEditor({ tab, active, lastEvent, liveRequestRef, onStatus, o
       applying.current = true;
       try {
         // 한 트랜잭션으로 바꿔 넣고 실행 취소 기록에 남기지 않는다 (⌘Z가 빈 문서·옛 모델의 블록으로 돌아가지 않게)
-        const doc = ed.schema.nodeFromJSON(docxContent(next));
+        const doc = docxDocumentNode(ed, next);
         const tr = ed.state.tr.replaceWith(0, ed.state.doc.content.size, doc.content).setMeta("addToHistory", false).setMeta("preventUpdate", true);
         if (sel) {
           const max = tr.doc.content.size;
