@@ -160,7 +160,8 @@ async function main() {
     assert.deepEqual(await (await apiRequest('/api/documents')).json(), [], 'Isolated database should start empty');
 
     const page = await application.firstWindow({ timeout: 70000 });
-    await page.waitForFunction(() => Boolean(window.coredotdocs) && document.body.innerText.trim().length > 0, undefined, { timeout: 30000 });
+    // document.body is null until the parser reaches <body>: an early evaluation must wait, not throw
+    await page.waitForFunction(() => Boolean(window.coredotdocs) && Boolean(document.body) && document.body.innerText.trim().length > 0, undefined, { timeout: 30000 });
     assert.equal(await page.evaluate(() => window.coredotdocs.version), require(path.join(desktop, 'package.json')).version, 'Main-frame preload IPC must receive the app version');
     await page.getByRole('button', { name: 'Claude Desktop에 연결…' }).waitFor({ state: 'visible', timeout: 30000 });
     assert.equal(new URL(page.url()).origin, web);
