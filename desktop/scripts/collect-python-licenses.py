@@ -99,7 +99,18 @@ def collect() -> dict:
     build_file = prefix / "BUILD"
     if not build_file.is_file():
         raise ValueError("Managed Python build identifier is missing")
-    return {"runtimeBuild": build_file.read_text().strip(),
+    extra = {}
+    if sys.platform != "win32":
+        # Off Windows the bundled copies cannot be compared with the runtime's files: PyInstaller re-signs every
+        # Mach-O it collects, which changes its bytes. Record the runtime library the build read instead, so the
+        # packager can tell that the build came from the runtime whose notices were reviewed.
+        extra["runtimeBinarySha256"] = {Path(p).relative_to(normalized(prefix)).as_posix(): hashlib.sha256(Path(p).read_bytes()).hexdigest()
+                                        for p in sorted(runtime_inputs)}
+        # Tcl/Tk ships as separate runtime libraries with their own notices; the desktop app does not use tkinter.
+        tcl_tk = sorted(Path(p).name for p in inputs if re.match(r"(?:lib)?(?:tcl|tk|itcl)\d|_tkinter", Path(p).name, re.I))
+        if tcl_tk:
+            raise ValueError("Tcl/Tk in desktop Analysis needs its own notices; exclude tkinter: " + ", ".join(tcl_tk))
+    return {**extra, "runtimeBuild": build_file.read_text().strip(),
             "nativeVersions": {"openssl": ssl.OPENSSL_VERSION.split()[1], "sqlite": sqlite3.sqlite_version,
                                "zlib": zlib.ZLIB_RUNTIME_VERSION, "expat": pyexpat.EXPAT_VERSION.removeprefix("expat_"),
                                "mpdecimal": decimal.__libmpdec_version__},

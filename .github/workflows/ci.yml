@@ -47,7 +47,9 @@ jobs:
         working-directory: frontend
       - run: pnpm test && pnpm test:genoffice && pnpm typecheck && pnpm lint
         working-directory: frontend
-      - run: node --test desktop/scripts/security.test.cjs desktop/scripts/collect-licenses.test.cjs
+      - run: node --test desktop/scripts/security.test.cjs desktop/scripts/collect-licenses.test.cjs desktop/scripts/save-file.test.cjs
+      # Apache 파생 코드의 경계와, 다시 가져올 때 다시 거는 로컬 패치(외부 그림 차단 등)가 빠지지 않았는지
+      - run: node scripts/check-third-party.mjs
   e2e:
     runs-on: ubuntu-latest
     services:

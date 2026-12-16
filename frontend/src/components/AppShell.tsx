@@ -6,7 +6,8 @@ import { api, ApiError, type DocFormat } from "@/lib/api";
 import { buildPrintHtml, collectPages } from "@/lib/print";
 import { desktopBridge, isDesktop, downloadBytes, type AiTarget } from "@/lib/desktop";
 import { PAGE_SETUP_EVENT } from "@/lib/page-setup";
-import { convertHwpToHwpx } from "@/lib/rhwp";
+import { hwpReadbackValid, withPagePreview } from "@/lib/hwpx-preview";
+import { convertHwpToHwpx, convertHwpxToHwp } from "@/lib/rhwp";
 import { runCommand } from "@/lib/studio";
 import { formatFromName, ShellContext, stripExt, type LocalFile, type ShellApi, type StudioHandle } from "@/lib/shell";
 import { readableTitle, useWorkspace, workspace, type RecentEntry, type Tab } from "@/lib/tabs";
@@ -93,9 +94,11 @@ export function AppShell({ initialDocId }: { initialDocId?: string }) {
         if (h) {
           // 서버가 받아 준(검증을 통과한) 내용만 디스크에 쓴다 — 거절되면 저장도 하지 않는다 (설계 문서 04 §2 A3)
           if (!(await h.flush())) throw new Error("편집기 내용을 서버가 받아 주지 않아 저장하지 않았습니다. 상태 표시의 오류를 확인하세요.");
-          const bytes = await h.studio.exportHwpx();
-          if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) throw new Error("편집기가 내보낸 결과가 HWPX(zip)가 아닙니다. 저장하지 않았습니다.");
-          return bytes;
+          // 디스크에는 서버가 받아 준 리비전을 쓴다. 편집기가 직접 내보낸 파일에는 연 파일의 미리보기(글·첫 쪽 그림)가 그대로 실려
+          // 지운 내용이 남는다; 서버는 받을 때 그것을 지금 본문에 맞춘다. 첫 쪽 그림은 여기서 편집기가 그린 것으로 채운다.
+          const bytes = await api.downloadBytes(tab.id);
+          if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) throw new Error("저장할 내용이 HWPX(zip)가 아닙니다. 저장하지 않았습니다.");
+          return withPagePreview(bytes, () => h.studio.getPageSvg(0));
         }
       }
       const flush = flushers.current.get(tab.id);
@@ -179,11 +182,16 @@ export function AppShell({ initialDocId }: { initialDocId?: string }) {
           if (format === "hwp") {
             const h = studios.current.get(tab.id);
             if (!h) throw new Error("편집기가 아직 준비되지 않았습니다.");
-            // HWP는 편집기가 직렬화 결과를 스스로 다시 읽어 쪽수가 같은지 본 뒤에만 내보낸다 (A3)
+            // HWP는 편집기가 직렬화 결과를 스스로 다시 읽어 본 뒤에만 내보낸다 (A3). 다시 읽은 쪽수가 화면과 다르면 HWP·HWPX 두 사본을
+            // 각각 다시 열어 서로 같은 문서인지 본다 — 쪽수 차이만으로 거절하면 쪽에 걸친 표가 있는 멀쩡한 문서를 내보내지 못한다.
             const v = await h.studio.exportHwpVerify();
-            if (!v.recovered) throw new Error("HWP로 내보낸 결과를 편집기가 다시 읽지 못했습니다. 내보내지 않았습니다.");
-            if (v.pageCountBefore !== v.pageCountAfter) throw new Error(`HWP로 내보내면 쪽수가 달라집니다 (${v.pageCountBefore}→${v.pageCountAfter}). 내보내지 않았습니다.`);
-            bytes = await h.studio.exportHwp();
+            if (!(await hwpReadbackValid(v, () => h.bridge.savedCopiesAgree()))) {
+              if (v.pageCountBefore !== v.pageCountAfter) throw new Error(`HWP로 내보낸 결과가 지금 문서와 다르게 읽힙니다 (쪽수 ${v.pageCountBefore}→${v.pageCountAfter}, 두 사본 대조도 어긋남). 내보내지 않았습니다.`);
+              throw new Error("HWP로 내보낸 결과를 편집기가 다시 읽지 못했습니다. 내보내지 않았습니다.");
+            }
+            // 편집기의 문서가 아니라 서버가 받아 준 HWPX(미리보기가 지금 본문에 맞춰진 것)를 엔진으로 열어 HWP로 쓴다:
+            // 편집기는 연 파일의 미리보기를 HWP에도 그대로 실어 지운 내용을 남긴다.
+            bytes = await convertHwpxToHwp(await saveBytes(tab));
             if (!(bytes[0] === 0xd0 && bytes[1] === 0xcf)) throw new Error("내보낸 결과가 HWP(OLE) 파일이 아닙니다. 내보내지 않았습니다.");
           } else bytes = await saveBytes(tab);
           const name = `${stripExt(tab.filename)}.${format}`;

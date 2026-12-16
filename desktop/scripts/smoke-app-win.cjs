@@ -1,5 +1,5 @@
-// Windows packaged-app smoke test. Requires frontend's Playwright dependency.
-// node desktop/scripts/smoke-app-win.cjs [path/to/coredotdocs.exe]
+// Packaged-app smoke test (Windows and macOS). Requires frontend's Playwright dependency.
+// node desktop/scripts/smoke-app-win.cjs [path/to/coredotdocs.exe | path/to/coredotdocs.app]
 // Keeps its isolated profile, sample documents, screenshot and report under desktop/dist/smoke-*.
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
@@ -10,11 +10,10 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 
 const runFile = promisify(execFile);
-const desktop = path.resolve(__dirname, '..');
+const { packagedPaths, assertSupportedPlatform, isMac } = require('./packaged-paths.cjs');
+const { desktop, executable, resources } = packagedPaths(process.argv[2]);
 const frontendRequire = createRequire(path.join(desktop, '..', 'frontend', 'package.json'));
 const { _electron } = frontendRequire('@playwright/test');
-const executable = path.resolve(process.argv[2] || path.join(desktop, 'dist', 'win-unpacked', 'coredotdocs.exe'));
-const resources = path.join(path.dirname(executable), 'resources');
 const sidecar = path.join(resources, 'backend', 'editor-server', '_internal', 'app', 'engine', 'rhwp_convert.mjs');
 const engine = path.join(resources, 'web', 'public', 'rhwp-core');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -65,7 +64,7 @@ function checkLocalUrl(value) {
 }
 
 async function main() {
-  assert.equal(process.platform, 'win32', 'This smoke test requires Windows');
+  assertSupportedPlatform();
   for (const file of [executable, sidecar, path.join(engine, 'rhwp.js'), path.join(engine, 'rhwp_bg.wasm')]) {
     assert.ok(fs.existsSync(file), `Missing packaged file: ${file}`);
   }
@@ -87,7 +86,7 @@ async function main() {
   const passed = (name) => { report.checks.push(name); console.log(`PASS ${name}`); };
   const apiRequest = (route, options, status, timeout) => request(`${api}${route}`, options, status, timeout);
   const jsonPost = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const marker = 'Windows smoke 한글 문서 hello';
+  const marker = 'Packaged smoke 한글 문서 hello';
 
   const notices = path.join(resources, 'licenses');
   assert.match(fs.readFileSync(path.join(notices, 'LICENSE'), 'utf8'), /Apache License/);
@@ -161,7 +160,8 @@ async function main() {
     assert.deepEqual(await (await apiRequest('/api/documents')).json(), [], 'Isolated database should start empty');
 
     const page = await application.firstWindow({ timeout: 70000 });
-    await page.waitForFunction(() => Boolean(window.coredotdocs) && document.body.innerText.trim().length > 0, undefined, { timeout: 30000 });
+    // document.body is null until the parser reaches <body>: an early evaluation must wait, not throw
+    await page.waitForFunction(() => Boolean(window.coredotdocs) && Boolean(document.body) && document.body.innerText.trim().length > 0, undefined, { timeout: 30000 });
     assert.equal(await page.evaluate(() => window.coredotdocs.version), require(path.join(desktop, 'package.json')).version, 'Main-frame preload IPC must receive the app version');
     await page.getByRole('button', { name: 'Claude Desktop에 연결…' }).waitFor({ state: 'visible', timeout: 30000 });
     assert.equal(new URL(page.url()).origin, web);
@@ -199,7 +199,7 @@ async function main() {
 
     let hwpxFile;
     for (const format of ['hwpx', 'docx']) {
-      const created = await (await apiRequest('/api/documents/new', jsonPost({ title: `Windows smoke ${format}`, markdown: marker, format }), 201)).json();
+      const created = await (await apiRequest('/api/documents/new', jsonPost({ title: `Packaged smoke ${format}`, markdown: marker, format }), 201)).json();
       assert.ok(created.id);
       documents.add(created.id);
       assert.equal(created.format, format);
@@ -280,8 +280,12 @@ async function main() {
       catch (error) {
         report.cleanupErrors.push(error.message);
         if (process.env.CDD_TEST_NO_FORCE_KILL !== '1' && processHandle && processHandle.exitCode === null && processHandle.signalCode === null) {
-          try { await runFile('taskkill.exe', ['/PID', String(processHandle.pid), '/T', '/F'], { windowsHide: true, timeout: 10000 }); }
-          catch (killError) { report.cleanupErrors.push(killError.message); }
+          try {
+            if (isMac) {
+              processHandle.kill('SIGKILL');
+              await runFile('pkill', ['-9', '-f', path.join(resources, 'backend')], { timeout: 10000 }).catch(() => {}); // 앱이 정리 못 한 백엔드
+            } else await runFile('taskkill.exe', ['/PID', String(processHandle.pid), '/T', '/F'], { windowsHide: true, timeout: 10000 });
+          } catch (killError) { report.cleanupErrors.push(killError.message); }
         }
       }
     }
@@ -294,7 +298,7 @@ async function main() {
   }
   if (failure) throw failure;
   assert.equal(report.cleanupErrors.length, 0, `Cleanup failed: ${report.cleanupErrors.join('; ')}`);
-  console.log('Windows packaged-app smoke OK');
+  console.log(`${isMac ? 'macOS' : 'Windows'} packaged-app smoke OK`);
 }
 
 main().catch((error) => { console.error(error.stack || error); process.exitCode = 1; });

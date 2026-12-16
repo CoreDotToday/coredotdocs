@@ -4,6 +4,7 @@ import JSZip from "jszip";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { bridgeParsedDoc, MATHTYPE_LABEL, type ParsedDoc } from "@genoffice/docx-engine";
 import { blockText, editorIndexOf, engineBlockAt, openDocx, originalSaveBlocks, saveDocxBytes, saveWithParagraphText, visibleBlocks } from "./docx-engine";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -131,3 +132,55 @@ describe("docx-engine 래퍼", () => {
     expect(await documentXml(out)).toBe(await documentXml(src));
   });
 });
+
+// 엔진(2026-12)과 렌더러(2026-10)의 가져온 커밋이 달라 뜻이 바뀐 필드를 다리(third_party/genoffice-docx/shims/engine-bridge.ts)가 메운다.
+// 무엇을 메워야 하는지는 scripts/engine-diff.mjs(옛 엔진과 새 엔진의 차등 검사)가 찾았다.
+describe("엔진 다리", () => {
+  const TRUTHS = path.resolve(__dirname, "../../../third_party/genoffice-docx/packages/docx-engine/tests/fixtures/truths");
+
+  it("표 스타일에서 온 머리글 행 테두리가 셀 테두리로 읽힌다", async () => {
+    const model = await openDocx(new Uint8Array(readFileSync(path.join(TRUTHS, "tblstyle-firstrow-borders/probe.docx"))));
+    const header = model.blocks[1].table!.rows[0];
+    // Word 실측: Grid Table 1 Light의 firstRow 아래 선 sz 12 #666666
+    expect(header[0].borders?.bottom).toMatchObject({ style: "single", szEighths: 12, color: "666666" });
+    expect(header[1].borders?.bottom).toMatchObject({ szEighths: 12 });
+  });
+
+  it("셀에 직접 준 테두리·음영이 표 스타일 것보다 앞선다", () => {
+    const cell = { paras: [""], borders: { bottom: { style: "double", szEighths: 4, color: "FF0000" } }, styleBorders: { bottom: { style: "single", szEighths: 12, color: "666666" }, top: { style: "single", szEighths: 4, color: "999999" } }, fill: "FFFF00", styleFill: "D9D9D9" };
+    const bare = { paras: [""], styleFill: "D9D9D9" };
+    bridgeParsedDoc({ blocks: [{ id: "b0", docxIndex: 0, type: "table", table: { rows: [[cell, bare]] } }] } as unknown as ParsedDoc);
+    expect(cell.borders).toEqual({ bottom: { style: "double", szEighths: 4, color: "FF0000" }, top: { style: "single", szEighths: 4, color: "999999" } });
+    expect(cell.fill).toBe("FFFF00");
+    expect((bare as { fill?: string }).fill).toBe("D9D9D9");
+  });
+
+  it("정렬 낱말만 있는 오른쪽 떠 있는 표는 렌더러가 기대하는 가로 자리표시 값을 받는다", async () => {
+    const zip = await JSZip.loadAsync(await sampleDocx());
+    const doc = await zip.file("word/document.xml")!.async("string");
+    expect(doc).toContain('<w:tblPr><w:tblW w:w="0" w:type="auto"/>');
+    zip.file("word/document.xml", doc.replace('<w:tblPr><w:tblW w:w="0" w:type="auto"/>', '<w:tblPr><w:tblpPr w:leftFromText="180" w:rightFromText="180" w:vertAnchor="text" w:tblpXSpec="right" w:tblpY="1"/><w:tblW w:w="0" w:type="auto"/>'));
+    const model = await openDocx(await zip.generateAsync({ type: "uint8array" }));
+    const table = model.blocks.find((b) => b.type === "table")!.table!;
+    expect(table.floatSide).toBe("right");
+    expect(table.floatPos).toMatchObject({ xSpec: "right", xTwips: 9360 });
+  });
+
+  it("MathType에서 푼 수식 문단은 보호 블록으로 되돌린다 (저장은 원본 XML 그대로)", () => {
+    const paragraph = {
+      id: "b0", docxIndex: 0, type: "paragraph", styleId: "MTDisplayEquation", originalXml: "<w:p>…</w:p>", format: { pageBreakBefore: true },
+      runs: [{ text: "", mathTypeFieldXml: "<w:r>…</w:r>" }, { text: "\t" }, { text: "x", math: { omml: "<m:oMath/>", oleXml: "<w:object/>", oleProgId: "Equation.DSMT4" } }, { text: "\t" }, { text: "(1.1)", mathTypeFieldXml: "<w:r>…</w:r>" }],
+    };
+    const plain = { id: "b1", docxIndex: 1, type: "paragraph", originalXml: "<w:p/>", runs: [{ text: "수식 x", math: { omml: "<m:oMath/>" } }] };
+    const inTable = { id: "b2", docxIndex: 2, type: "table", originalXml: "<w:tbl/>", table: { rows: [[{ paras: ["y"], richParas: [{ runs: [{ text: "y", math: { omml: "<m:oMath/>", oleXml: "<w:object/>" } }] }] }]] } };
+    const parsed = { blocks: [paragraph, plain, inTable] } as unknown as ParsedDoc;
+    expect(bridgeParsedDoc(parsed)).toBe(parsed);
+    expect(paragraph).toEqual({ id: "b0", docxIndex: 0, type: "passthrough", label: MATHTYPE_LABEL, previewText: "x (1.1)", styleId: "MTDisplayEquation", originalXml: "<w:p>…</w:p>", format: { pageBreakBefore: true } });
+    expect(plain.type).toBe("paragraph"); // Word 수식(OMML)만 든 문단은 그대로 고칠 수 있다
+    expect(plain.runs).toHaveLength(1);
+    expect(inTable.type).toBe("passthrough"); // 표 칸 안에 있어도 표를 통째로 보호한다
+    bridgeParsedDoc(parsed); // 두 번 불러도 같다
+    expect((paragraph as { previewText?: string }).previewText).toBe("x (1.1)");
+  });
+});
+

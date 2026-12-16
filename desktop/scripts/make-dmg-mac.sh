@@ -8,6 +8,7 @@ NAME=$(basename "$APP" .app)
 WORK=$(mktemp -d /tmp/make-dmg.XXXXXX)
 LABEL="today.core.hwpx-dmg.$$"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+mkdir -p "$HOME/Library/LaunchAgents"   # 새 계정(빌드 러너)에는 이 폴더가 없다
 cat > "$WORK/job.sh" <<JOB
 #!/bin/bash
 set -e

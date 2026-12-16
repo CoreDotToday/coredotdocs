@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.mcp_stdio import SERVER_INFO  # noqa: E402
 from app.tools import registry  # noqa: E402
 
-SKILL_VERSION = "1.0.2"
+SKILL_VERSION = "1.1.0"
 OUT = Path(__file__).resolve().parents[2] / "skills" / "coredotdocs" / "SKILL.md"
 
 ERROR_CODES = [
@@ -67,6 +67,7 @@ coredotdocs 앱(또는 웹 서버)이 떠 있으면 MCP 서버 `coredotdocs`가 
 1. `list_documents` → `document_id`를 얻는다. 사용자가 "지금 열린 문서"라고 하면 가장 최근(리비전·수정 시각)의 문서다.
 2. `read_document`(또는 `find_text`)로 **블록 번호와 글을 읽은 뒤** 고친다. 리비전 번호는 `document_info`(또는 `list_documents`, 직전 편집 응답의 "리비전 N")에서 읽어 편집 도구에 `expected_revision: N`으로 넘긴다.
 3. 편집 도구 하나가 리비전 하나다. 응답 끝의 `검증:` 줄(문단·표·그림·누름틀 수)로 의도한 변화만 생겼는지 본다.
+   응답이 `문서는 바뀌지 않았습니다`로 시작하면 리비전이 생기지 않은 것이다(요청한 내용이 이미 그 상태). 오류는 아니지만 **고쳤다고 보고하지 않고, 같은 호출을 되풀이하지 않는다.** 되돌릴 것도 없다.
 4. 글을 넣거나 지우면 뒤 블록 번호가 바뀐다 → 다음 편집 전에 다시 읽는다.
 5. 끝나면 무엇을 어느 블록에서 바꿨는지 리비전 번호와 함께 보고한다. **도구가 해냈다고 알린 편집만 했다고 말한다.**
 

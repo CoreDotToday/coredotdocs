@@ -13,7 +13,8 @@ GenOffice `apps/docs/src/renderer/`(커밋 `8ab58a51433577a1317af4206137cee425b8
 | 파일 | 역할 |
 |---|---|
 | `../shims/ui.ts` | `@genoffice/ui` 대신: 복사한 `font-list.ts`·`wordart-presets.ts`만 다시 내보냄 |
-| `../shims/docx-engine.ts` | `@genoffice/docx-engine` 입구: 가져온 커밋의 index.ts가 빠뜨린 resolve-props 내보내기를 보탬 |
+| `../shims/docx-engine.ts` | `@genoffice/docx-engine` 입구: 엔진의 index를 다시 내보내되 `parseDocx`만 `engine-bridge`를 거치게 한다 |
+| `../shims/engine-bridge.ts` | 엔진(2026-12-15 커밋)과 이 렌더러(2026-10-23 커밋) 사이에서 뜻이 바뀐 필드를 메운다 — 표 스타일 테두리·음영, 떠 있는 표의 가로 자리, MathType 수식 문단 (`../../../../ORIGIN.md` "엔진과 렌더러 사이") |
 | `../shims/env.d.ts` | `window.desktop` 중 쓰는 두 멤버만 선언 |
 | `cdd-canvas-pagination.ts` | **각색(Apache-2.0 파생)**: `App.tsx`의 머리말/꼬리말 높이(3296–3470행)와 캔버스 페이지네이션 effect(3688–4900행)를 함수로 줄인 것 — 구역별 쪽 나누기, 쪽 사이 띠의 머리말·꼬리말(쪽 번호), 첫 쪽 머리말·끝 쪽 꼬리말, keepNext·표 행 규칙, 행 채우기·넘치는 줄·떠 있는 표. 머리말 편집·쪽 아래 각주 영역·여러 단·세로 쓰기·빠른 길은 뺐다 |
 

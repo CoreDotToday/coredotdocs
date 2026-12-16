@@ -1,0 +1,13 @@
+{
+  "repository": "https://github.com/genspark-ai/genoffice",
+  "engine": {
+    "commit": "7df0a4b1124812a96df013d4238a022ede5d72ca",
+    "commitDate": "2026-12-15",
+    "packages": [
+      "agent-core",
+      "docx-engine",
+      "pptx-engine",
+      "zip-gate"
+    ]
+  }
+}

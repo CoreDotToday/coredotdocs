@@ -1,6 +1,6 @@
 {
   "name": "coredotdocs-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "coredotdocs — HWPX·DOCX를 AI와 함께 고치는 데스크톱 편집기 (Electron 셸 + rhwp-studio + 내장 백엔드·Next 서버 + SQLite)",
   "license": "Apache-2.0",
@@ -33,6 +33,7 @@
       "main.js",
       "fonts.js",
       "security.js",
+      "save-file.js",
       "preload.js",
       "package.json"
     ],

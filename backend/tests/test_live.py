@@ -365,3 +365,18 @@ def test_server_fallback_refuses_block_numbers_after_editor_added_blocks(client,
     read = client.get(f"/api/documents/{doc_id}/read").json()["text"]
     assert "AI가 바꾼 제목" not in read and "사용자가 넣은 새 첫 문단" in read
     assert before  # 원래 문서는 읽혔다
+
+
+def test_live_edit_that_leaves_the_document_as_it_was_is_not_an_edit(client, doc_id):
+    """편집기가 실행했지만 내보낸 파일이 그대로면 리비전을 만들지 않고 AI에게 바뀌지 않았다고 알린다 (되돌리기가 엉뚱한 편집을 되돌리지 않게)."""
+
+    def handler(req):
+        return {"ok": True, "text": "1곳을 바꿨습니다."}, client.get(f"/api/documents/{doc_id}/download").content  # 고친 것 없이 지금 내용 그대로
+
+    sid, seen, stop, t = _editor(client, doc_id, handler)
+    before = client.get(f"/api/documents/{doc_id}/revisions").json()
+    text, err = call(client, "replace_text", {"document_id": doc_id, "find": "hello", "replace": "hello"})
+    assert not err and "문서는 바뀌지 않았습니다" in text and "저장되었습니다" not in text
+    assert client.get(f"/api/documents/{doc_id}/revisions").json() == before
+    assert len(seen) == 1
+    _finish(client, doc_id, sid, stop, t)

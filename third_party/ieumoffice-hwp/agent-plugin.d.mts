@@ -458,6 +458,13 @@ export type AgentUndoResult =
 /** What the plugin answers to, by method name (the studio's `plugins.invoke`). */
 export interface AgentPluginSurface {
   foreignChanges(): number
+  /**
+   * Whether the document, written as .hwp and as .hwpx and each opened again, is the same whole
+   * document (same pages, the open document's sections and text). Asked when the page count of
+   * the .hwp read back differs from the pages on the screen: the engine lays out a document being
+   * edited and a file it opens by partly different rules, so that alone is no fault of the file.
+   */
+  savedCopiesAgree(): boolean
   readText(): string
   findText(find: string): AgentFindResult
   replaceText(find: string, replacement: string, occurrence?: number | null): AgentReplaceResult

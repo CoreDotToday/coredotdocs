@@ -1,2 +1,5 @@
 allowBuilds:
   unrs-resolver: true
+# 개발 도구(eslint)가 끌어오는 cross-spawn의 Windows 명령 주입 권고(7.1.1에서 수정)를 같은 메이저 안에서 올린다
+overrides:
+  cross-spawn: ^7.1.1

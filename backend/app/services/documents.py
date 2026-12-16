@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from ..engine.errors import CommandError, EngineError
 from ..engine.hwpx import HwpxDocument, table_grid
-from ..engine.loader import create_blank, detect_format, load_document
+from ..engine.loader import create_blank, detect_format, load_document, same_package_content
+from ..engine.preview import drop_docx_thumbnail
 from ..models import BlockIndex, Document, Revision
 from .events import bus
 
@@ -105,10 +106,19 @@ class DocumentService:
             head = self.head(loaded.document)
             raise CommandError(f"도구가 읽은 뒤 문서가 리비전 {head.seq}로 바뀌었습니다. 다시 읽고 다시 부르세요.", "STALE_REVISION")
 
-    def commit_edit(self, loaded: Loaded, *, actor: str, summary: str, command: dict | None, blocks: list[int], place: dict | None = None) -> Revision:
-        """고친 HwpxDocument를 새 리비전으로 저장하고 이벤트를 발행한다. place는 첫 변경 자리(편집기가 화면을 옮긴다)."""
+    def commit_edit(self, loaded: Loaded, *, actor: str, summary: str, command: dict | None, blocks: list[int], place: dict | None = None, skip_unchanged: bool = False) -> Revision | None:
+        """고친 HwpxDocument를 새 리비전으로 저장하고 이벤트를 발행한다. place는 첫 변경 자리(편집기가 화면을 옮긴다).
+
+        skip_unchanged면, 고친 결과가 읽은 리비전과 같은 내용일 때 리비전을 만들지 않고 None을 돌려준다 — 문서를 그대로 둔 편집은
+        편집이 아니다(같은 글로 바꾸기, 이미 그 서식인 문단에 같은 서식 주기). 리비전으로 남기면 AI는 고쳤다고 믿고, 되돌리기는
+        그 빈 리비전을 되돌리느라 정작 되돌리려던 앞의 편집을 남긴다. 비교는 같은 엔진으로 다시 쓴 원본과 한다(직렬화 차이를 빼려고).
+        """
         self._assert_head(loaded)
         data = loaded.hwpx.to_bytes()
+        if skip_unchanged and same_package_content(data, load_document(loaded.revision.content, loaded.document.filename).to_bytes()):
+            return None
+        if loaded.document.format == "docx":
+            data = drop_docx_thumbnail(data)  # HWPX는 to_bytes가 미리보기를 지금 본문에 맞춘다
         rev = self._new_revision(loaded.document, data, actor=actor, summary=summary, command=command, hwpx=load_document(data, loaded.document.filename))
         self.db.commit()
         bus.publish(loaded.document.id, "edit", revision_seq=rev.seq, actor=actor, summary=summary, blocks=blocks, tool=(command or {}).get("tool"), place=place)
@@ -124,11 +134,19 @@ class DocumentService:
         head = self.head(doc)
         if head.content == data:
             return head, False
+        parsed = load_document(data, doc.filename)  # 형식 검증
+        if doc.format == "hwpx":
+            # 편집기 엔진은 연 파일의 미리보기(글·첫 쪽 그림)를 그대로 다시 써 넣는다: 지운 글이 파일에 남지 않게 지금 본문에 맞춘다.
+            # 맞춘 결과로 "내용이 같은가"를 다시 본다 — 편집기가 같은 내용을 다시 올려도 리비전이 늘지 않는다.
+            data = parsed.with_fresh_preview(data)
+        elif doc.format == "docx":
+            data = drop_docx_thumbnail(data)  # 고치기 전 첫 쪽을 찍은 축소판 (engine/preview.py)
+        if head.content == data:
+            return head, False
         if base_seq is not None and head.seq != base_seq and (head.command or {}).get("client") != client:
             # 편집기가 알던 머리 뒤에 다른 쪽(서버 도구·다른 편집기)이 리비전을 만들었다: 마지막 쓰기가 이기게 두지 않는다.
             # 자기(client)가 만든 리비전(라이브 실행 결과를 아직 이벤트로 못 봤을 때)은 그 위에 올려도 된다.
             raise CommandError(f"편집기가 리비전 {base_seq}을 보는 동안 문서가 리비전 {head.seq}로 바뀌었습니다. 다시 읽은 뒤 올리세요.", "STALE_REVISION")
-        parsed = load_document(data, doc.filename)  # 형식 검증
         cmd = dict(command or {"tool": "editor"})
         cmd["source"] = source
         if client:

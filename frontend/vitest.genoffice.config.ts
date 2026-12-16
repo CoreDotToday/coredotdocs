@@ -13,9 +13,10 @@ export default defineConfig({
   resolve: {
     alias: [
       ...genofficeAliases(THIRD),
-      // 가져온 커밋의 index.ts가 resolve-props 내보내기를 빠뜨려 resolve-props.test.ts가 깨진다: 시험의 '../src/index'만 우리 입구 심으로
-      { find: /^\.\.\/src\/index$/, replacement: path.join(THIRD, "shims", "docx-engine.ts") },
-      { find: /^jszip$/, replacement: nm("jszip") }, { find: /^fast-xml-parser$/, replacement: nm("fast-xml-parser") }, { find: /^utif2$/, replacement: nm("utif2") }],
+      // 엔진 시험은 '../src/index'를 그대로 읽는다: 우리 입구 심(shims/docx-engine.ts)의 다리(engine-bridge)를 거치지 않은 순수한 엔진을 검사한다
+      { find: /^jszip$/, replacement: nm("jszip") }, { find: /^fast-xml-parser$/, replacement: nm("fast-xml-parser") }, { find: /^utif2$/, replacement: nm("utif2") },
+      // 상위 시험의 엄격한 XML 검사(tests/helpers/strict-xml.ts)가 쓴다 — 우리 번들에는 들어가지 않는 개발 의존성
+      { find: /^saxes$/, replacement: nm("saxes") }],
   },
   test: {
     environment: "node",

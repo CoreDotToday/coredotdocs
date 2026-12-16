@@ -79,7 +79,8 @@ try {
     Set-Location $desktopRoot
     Invoke-BuildCommand 'pnpm' @('install', '--frozen-lockfile')
     $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-    $builderArgs = @('exec', 'electron-builder', '--win', '--x64', "--config.directories.output=$OutDir")
+    # --publish never: electron-builder publishes on its own when it detects CI. This script only builds.
+    $builderArgs = @('exec', 'electron-builder', '--win', '--x64', '--publish', 'never', "--config.directories.output=$OutDir")
     if ($Target -eq 'dir') { $builderArgs += '--dir' }
     Invoke-BuildCommand 'pnpm' $builderArgs
     Write-Host "Build complete: $(Join-Path $desktopRoot $OutDir)"

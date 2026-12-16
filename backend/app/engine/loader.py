@@ -50,3 +50,18 @@ def create_blank(fmt: str, title: str):
 
         return docx_blank(title)
     raise EngineError(f"지원하지 않는 형식: {fmt}")
+
+
+def same_package_content(a: bytes, b: bytes) -> bool:
+    """두 zip 패키지의 항목 이름과 내용이 모두 같은가 (항목 순서·압축·시각은 보지 않는다)."""
+    if a == b:
+        return True
+    try:
+        with zipfile.ZipFile(io.BytesIO(a)) as za, zipfile.ZipFile(io.BytesIO(b)) as zb:
+            names = za.namelist()
+            if sorted(names) != sorted(zb.namelist()):
+                return False
+            return all(za.read(name) == zb.read(name) for name in names)
+    except zipfile.BadZipFile:
+        return False
+

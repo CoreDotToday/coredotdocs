@@ -40,8 +40,40 @@ module.exports = async function afterPack(context) {
       },
     });
   } else {
-    execFileSync("rsync", ["-rlpt", ...buildOnlyPaths.map((entry) => `--exclude=/${entry}`), "--exclude=/node_modules/.pnpm/sharp@*", "--exclude=/node_modules/.pnpm/@img+sharp*", `${src}/`, `${dst}/`]);
+    // pnpm은 node_modules/<패키지>를 .pnpm/<패키지>@<버전…>/node_modules/<패키지>로 가는 링크로 둔다. rsync -l은 링크를 링크로 옮기므로
+    // 겉 경로만 빼면 실제 파일은 .pnpm 아래에 그대로 실린다: 저장소 안의 실제 자리도 함께 뺀다.
+    const storePaths = buildOnlyPaths
+      .map((entry) => /^node_modules\/((?:@[^/]+\/)?[^/]+)\/(.+)$/.exec(entry))
+      .filter(Boolean)
+      .map(([, name, rest]) => `node_modules/.pnpm/${name.replace("/", "+")}@*/node_modules/${name}/${rest}`);
+    execFileSync("rsync", ["-rlpt", ...[...buildOnlyPaths, ...storePaths].map((entry) => `--exclude=/${entry}`), "--exclude=/node_modules/.pnpm/sharp@*", "--exclude=/node_modules/.pnpm/@img+sharp*", `${src}/`, `${dst}/`]);
   }
+  // 어느 플랫폼에서 어떻게 복사했든, 빼기로 한 것이 실렸으면 패키징을 멈춘다 (링크 구조가 바뀌어 제외 규칙이 빗나가는 일을 여기서 잡는다)
+  const shipped = [];
+  (function scan(dir, relative) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isSymbolicLink()) continue; // 링크는 내용이 아니다: 가리키는 실제 자리를 본다
+      if (/(?:^|\/)node_modules\/next\/dist\/(?:compiled\/tar|lib\/download-swc\.js(?:\.map)?)$/.test(rel) || /(?:^|\/)node_modules\/(?:sharp|@img\/sharp[^/]*)$/.test(rel)) shipped.push(rel); // @img/colour 같은 순수 JS는 해당 없음
+      else if (entry.isDirectory()) scan(path.join(dir, entry.name), rel);
+    }
+  })(dst, "");
+  if (shipped.length) throw new Error(`Build-only dependencies must not ship: ${shipped.join(", ")}`);
+  // 뺀 패키지를 가리키던 링크는 갈 곳이 없어진다. 그대로 두면 macOS 서명이 그 링크를 따라가다 멈춘다: 뺀 것의 링크만 지우고,
+  // 그 밖에 끊긴 링크가 있으면(복사가 무언가를 빠뜨렸다는 뜻이다) 패키징을 멈춘다.
+  const dangling = [];
+  (function prune(dir, relative) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = relative ? `${relative}/${entry.name}` : entry.name;
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        if (fs.existsSync(full)) continue;
+        if (/(?:^|\/)node_modules\/(?:sharp|@img\/sharp[^/]*)$/.test(rel)) fs.rmSync(full);
+        else dangling.push(rel);
+      } else if (entry.isDirectory()) prune(full, rel);
+    }
+  })(dst, "");
+  if (dangling.length) throw new Error(`Packaged web has links to files that were not copied: ${dangling.join(", ")}`);
   console.log(`  • web 복사       ${dst}`);
   const repoRoot = path.resolve(__dirname, "..", "..");
   const licenses = path.join(resDir, "licenses");

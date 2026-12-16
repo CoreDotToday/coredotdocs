@@ -11,6 +11,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { installedFonts } = require("./fonts");
 const { trustedSender, permittedPermission, FileGrants } = require("./security");
+const { copyForBackup } = require("./save-file");
 
 app.setName("coredotdocs");
 
@@ -401,7 +402,7 @@ handleIpc("file:save", async (_e, { data, path: target, suggestedName }) => {
   if (fs.existsSync(filePath) && !backedUp.has(filePath)) {
     const bak = `${filePath}.bak`;
     try {
-      fs.copyFileSync(filePath, bak);
+      copyForBackup(filePath, bak); // copyFile을 거절하는 네트워크 공유에서는 읽어서 쓴다 (save-file.js)
     } catch (err) {
       throw new Error(`원본 보관본(${path.basename(bak)})을 만들지 못해 저장하지 않았습니다: ${err.message}`);
     }

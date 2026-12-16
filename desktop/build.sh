@@ -7,7 +7,8 @@ cd "$(dirname "$0")"
 ROOT=$(cd .. && pwd)
 # OUT_DIR=dist-next ./build.sh : 실행 중인 앱(dist/)을 건드리지 않고 다른 폴더에 만든다 (끝나면 dist로 바꿔 넣는다)
 OUT_DIR="${OUT_DIR:-dist}"
-EB_OUT=(--config.directories.output="$OUT_DIR")
+# --publish never: electron-builder는 CI를 감지하면 스스로 게시하려 든다. 이 스크립트는 만들기만 한다.
+EB_OUT=(--publish never --config.directories.output="$OUT_DIR")
 
 
 if [ ! -f build/icon.png ]; then
