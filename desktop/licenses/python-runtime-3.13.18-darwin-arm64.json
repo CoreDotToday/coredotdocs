@@ -206,9 +206,11 @@
     "deaf3a42effb551a5b140fa9afefed183a27f1341c6d1bf430d106a5e6931fc0": "libffi - Copyright (c) 1996-2019  Anthony Green, Red Hat, Inc and others.\nSee source files for details.\n\nPermission is hereby granted, free of charge, to any person obtaining\na copy of this software and associated documentation files (the\n``Software''), to deal in the Software without restriction, including\nwithout limitation the rights to use, copy, modify, merge, publish,\ndistribute, sublicense, and/or sell copies of the Software, and to\npermit persons to whom the Software is furnished to do so, subject to\nthe following conditions:\n\nThe above copyright notice and this permission notice shall be\nincluded in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED ``AS IS'', WITHOUT WARRANTY OF ANY KIND,\nEXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF\nMERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.\nIN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,\nTORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n"
   },
   "review": {
-    "status": "draft",
+    "status": "reviewed",
+    "reviewedBy": "CoreDotToday (repository owner)",
+    "reviewedOn": "2026-12-16",
     "contentSha256": "f34832e6fef67b46570e769f9ab1ea38c7b4747eee030bd8a2cfe1177f29d4fc",
     "checklist": "desktop/licenses/REVIEW-darwin-arm64.md",
-    "note": "Prepared by tooling. Packaging stops until the owner reviews it and sets status to \"reviewed\" with reviewedBy and reviewedOn."
+    "note": "Approved by the owner as prepared; recorded by tooling at the owner's instruction."
   }
 }

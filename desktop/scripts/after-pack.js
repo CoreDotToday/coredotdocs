@@ -59,6 +59,21 @@ module.exports = async function afterPack(context) {
     }
   })(dst, "");
   if (shipped.length) throw new Error(`Build-only dependencies must not ship: ${shipped.join(", ")}`);
+  // 뺀 패키지를 가리키던 링크는 갈 곳이 없어진다. 그대로 두면 macOS 서명이 그 링크를 따라가다 멈춘다: 뺀 것의 링크만 지우고,
+  // 그 밖에 끊긴 링크가 있으면(복사가 무언가를 빠뜨렸다는 뜻이다) 패키징을 멈춘다.
+  const dangling = [];
+  (function prune(dir, relative) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = relative ? `${relative}/${entry.name}` : entry.name;
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        if (fs.existsSync(full)) continue;
+        if (/(?:^|\/)node_modules\/(?:sharp|@img\/sharp[^/]*)$/.test(rel)) fs.rmSync(full);
+        else dangling.push(rel);
+      } else if (entry.isDirectory()) prune(full, rel);
+    }
+  })(dst, "");
+  if (dangling.length) throw new Error(`Packaged web has links to files that were not copied: ${dangling.join(", ")}`);
   console.log(`  • web 복사       ${dst}`);
   const repoRoot = path.resolve(__dirname, "..", "..");
   const licenses = path.join(resDir, "licenses");

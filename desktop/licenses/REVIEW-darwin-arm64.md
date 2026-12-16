@@ -1,18 +1,22 @@
 # macOS (Apple Silicon) runtime notices — review checklist
 
-`python-runtime-3.13.18-darwin-arm64.json` is a **draft**. It was prepared on 2026-12-16 by tooling
+`python-runtime-3.13.18-darwin-arm64.json` was prepared on 2026-12-16 by tooling
 (`desktop/scripts/prepare-python-runtime-licenses-macos.py`, written with an AI assistant at the
-owner's request). Nobody with authority over this project's license obligations has reviewed it.
-Packaging on macOS keeps stopping until the review below is recorded:
+owner's request). **The owner approved it as prepared on 2026-12-16**; the approval is recorded in
+the file's `review` block and covers exactly the content with that `contentSha256`. This page is
+kept as the record of what the inventory claims and what a review looks at, and for the next
+review: if the inventory changes, or a draft is prepared for a new runtime, packaging stops with
 
 ```
 Python native notices need a reviewed darwin-arm64 runtime inventory before packaging:
 python-runtime-3.13.18-darwin-arm64.json is a draft (review status "draft")
 ```
 
+until the review below is recorded again.
+
 The reviewed Windows inventory (`python-runtime-3.13.18.json`) is untouched and is not used on macOS.
 
-## What the draft claims, and where each claim comes from
+## What the inventory claims, and where each claim comes from
 
 | Claim | Evidence to check |
 |---|---|

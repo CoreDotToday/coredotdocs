@@ -84,7 +84,7 @@ Windows PC 없이 설치 파일을 만들려면 GitHub Actions의 `release-build
 
 빌드는 uv가 내려받는 Python 3.13.18을 쓰는데, 같은 버전 번호라도 uv 버전에 따라 다른 python-build-standalone 빌드가 내려옵니다. 패키징의 라이선스 검사는 검토한 빌드(20261026)와 다르면 멈춥니다. **uv 0.13.6 또는 0.13.7**이 그 빌드를 줍니다(워크플로는 0.13.7로 고정). 더 새 uv로 빌드하려면 `desktop/licenses/README.md`의 절차로 고지 목록을 먼저 갱신합니다.
 
-macOS·Linux용 셸 스크립트도 있습니다. 현재 공개 배포 검증과 Python 네이티브 라이브러리 고지 검증은 Windows x64만 완료했습니다. 다른 플랫폼은 해당 플랫폼의 실제 런타임 구성과 고지를 검토하기 전까지 패키징을 중단합니다. macOS(Apple Silicon)는 목록의 초안(`desktop/licenses/python-runtime-3.13.18-darwin-arm64.json`)이 있고, `desktop/licenses/REVIEW-darwin-arm64.md`의 순서로 검토해 검토 기록을 남기면 패키징됩니다. 기존 Mac DMG는 공개 릴리스에 포함하지 않습니다. 1.1.0에서 Apple Silicon Mac으로 빌드해 보면 패키징은 그 검사에서 멈추고(의도한 동작), 그 직전까지 조립된 앱은 기능 점검(내장 서버·화면·도움말·HWPX/DOCX 생성과 읽기·HWP 변환·PDF 저장)을 통과합니다 — [검증 기록](docs/releases/v1.1.0-validation.md). 패키지 점검 스크립트(`smoke-app-win.cjs`·`smoke-mcp-win.cjs`)는 이름과 달리 macOS의 `.app`에도 씁니다. 검토 후 사용하는 빌드 명령은 다음과 같습니다:
+macOS·Linux용 셸 스크립트도 있습니다. Python 네이티브 라이브러리 고지는 플랫폼마다 따로 검토하며, 검토를 마친 것은 Windows x64와 macOS arm64(Apple Silicon, 2026-12-16 승인)입니다. 그 밖의 플랫폼(macOS x64, Linux)은 해당 플랫폼의 실제 런타임 구성과 고지를 검토하기 전까지 패키징을 중단합니다. macOS arm64의 목록은 `desktop/licenses/python-runtime-3.13.18-darwin-arm64.json`, 그 근거와 검토 항목은 `desktop/licenses/REVIEW-darwin-arm64.md`에 있습니다. 1.1.0의 macOS arm64 설치 이미지(dmg)는 Apple Silicon Mac에서 만들어 패키지·MCP 점검을 통과했지만 ad-hoc 서명이고 공증이 없으며, 공개 릴리스에는 포함하지 않았습니다 — [검증 기록](docs/releases/v1.1.0-validation.md). 패키지 점검 스크립트(`smoke-app-win.cjs`·`smoke-mcp-win.cjs`)는 이름과 달리 macOS의 `.app`에도 씁니다. 빌드 명령은 다음과 같습니다:
 
 ```bash
 cd desktop
@@ -202,7 +202,7 @@ docs/               설계 기록
 ## 호환성과 한계
 
 - 1.0.0에서는 실제 Windows Microsoft Word와 한컴오피스에서 시험 문서를 열고 재저장한 뒤 다시 읽는 왕복을 확인했습니다. 대상과 결과는 [검증 기록](docs/releases/v1.0.0-validation.md)에 있습니다. 모든 문서의 완전한 호환성을 뜻하지는 않습니다. 1.1.0에서는 이 왕복 검사를 다시 하지 않았습니다(한글 편집 엔진은 1.0.0과 같은 rhwp 0.8.7이고, DOCX 엔진은 올렸습니다 — 무엇으로 확인했는지는 [1.1.0 검증 기록](docs/releases/v1.1.0-validation.md)).
-- macOS·Linux 배포 패키지는 없습니다. 위 "데스크톱 앱"의 설명대로 그 플랫폼의 네이티브 라이브러리 고지 검토가 먼저입니다.
+- 공개 릴리스에 macOS·Linux 패키지는 없습니다. macOS arm64는 직접 빌드할 수 있고(서명·공증 없음), macOS x64와 Linux는 위 "데스크톱 앱"의 설명대로 네이티브 라이브러리 고지 검토가 먼저입니다.
 - DOCX의 HTML 조각(altChunk)은 변환하지 않고 미리보기로 보이며 저장할 때 그대로 남습니다. 미주는 문서 끝에 모아 보입니다.
 - 외부 편집과 입력이 겹쳐 복구 사본이 만들어졌다면 **시작 화면 → 이 앱의 문서**에서 이름에 ‘충돌 복구’가 들어간 문서를 열어 비교하고 필요한 내용을 옮기세요. 앱의 사본에 동기화하는 것과 원본 파일에 저장하는 것은 별개이며, 닫기 전에 `Ctrl+S`로 저장하세요.
 
