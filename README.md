@@ -1,31 +1,81 @@
-# coredotdocs
+<p align="center">
+  <img src="docs/assets/hero.png" width="100%" alt="Core.Docs — 한글·Word 문서를 AI와 함께 고칩니다. 한글 보고서를 연 편집기 오른쪽에 AI와 나눈 대화가 보이는 앱 화면">
+</p>
 
-**HWPX·DOCX 문서를 AI와 함께 고치는 편집기** — 데스크톱 앱(Electron)과 웹 서비스(Docker)로 같은 코드를 씁니다.
+# 코어닷독스 · Core.Docs
 
-[![CI](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml/badge.svg)](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+**한글(HWPX·HWP)과 Word(DOCX) 문서를 쪽 모양 그대로 열어 고치고, AI가 그 문서를 직접 읽고 고치게 하는 편집기입니다.**
+AI가 바꾼 곳은 화면에 표시되고, 사람과 AI의 모든 편집이 리비전으로 남아 언제든 되돌릴 수 있습니다. 설치하면 Docker나 다른 프로그램 없이 내 컴퓨터에서 바로 실행됩니다.
 
-**최신 버전 1.1.0** — Windows(x64)와 macOS(Apple Silicon) 설치 파일을 [GitHub 릴리스](https://github.com/CoreDotToday/coredotdocs/releases/latest)에서 받습니다 → [내려받기와 설치](#내려받기와-설치) · [릴리스 노트](docs/releases/v1.1.0.md) · [검증 기록](docs/releases/v1.1.0-validation.md)
-이전 판 1.0.0(Windows x64) — [릴리스 노트](docs/releases/v1.0.0.md) · [검증 결과](docs/releases/v1.0.0-validation.md) · [모든 릴리스](https://github.com/CoreDotToday/coredotdocs/releases)
+| 내 컴퓨터 | 내려받기 (1.1.0) | 크기 |
+|---|---|---|
+| **Windows** (x64) | [**coredotdocs-1.1.0-setup.exe**](https://github.com/CoreDotToday/coredotdocs/releases/download/v1.1.0/coredotdocs-1.1.0-setup.exe) | 167MB |
+| **Mac** (Apple Silicon: M1 이후) | [**coredotdocs-1.1.0-arm64.dmg**](https://github.com/CoreDotToday/coredotdocs/releases/download/v1.1.0/coredotdocs-1.1.0-arm64.dmg) | 203MB |
 
-> **English** — coredotdocs is an AI-assisted editor for Korean Hangul (HWPX/HWP) and Word (DOCX) documents.
-> It pairs a WYSIWYG editor (rhwp-studio for HWPX, Tiptap for DOCX) with an AI side panel and an MCP server,
-> so Claude Desktop, Claude Code, Codex or the built-in chat can read and edit the open document.
-> Every edit — by a person or by AI — is stored as an append-only revision and can be undone.
-> Ships as a desktop app (FastAPI + SQLite bundled, no Docker needed) or as a Docker web service (PostgreSQL).
+- 두 파일 모두 게시자 서명이 없어 처음 실행할 때 운영체제가 경고합니다 — 여는 방법은 [내려받기와 설치](#내려받기와-설치)에 있습니다.
+- 앱 안 AI 채팅을 쓰려면 [core.today](https://core.today)의 API 키가 필요하고, 편집과 외부 AI 앱 연결(MCP)은 키 없이 됩니다.
 
-```
-┌ 탭 줄: Core.Docs │ 문서1 ● │ 문서2 │ + ───────────────────────── 시작 화면 ┐
-│ 메뉴: 파일 편집 보기 입력 서식 쪽 표 도구 AI 도움말                      │
-│ 도구 막대: 저장 ↶ ↷ 글꼴 크기 가 가 가 가 글자색 형광펜 정렬 … 표 그림 [AI] │
-│ ┌────────── WYSIWYG 편집기 ───────────────────────┐ ┌─ AI 패널 ──────┐ │
-│ │  HWPX: rhwp-studio · DOCX: Tiptap                  │ │ AI 채팅         │ │
-│ │  쪽 단위 조판 · 커서 · 표 · 그림 · 서식            │ │ 활동·도구 콘솔  │ │
-│ │                                                   │ │ 찾기            │ │
-│ │  상태 표시줄: 1/1 쪽 · 100%                        │ │ 리비전·되돌리기 │ │
-│ └───────────────────────────────────────────────────┘ └────────────────┘ │
-└───────────────────────────────────────────────────────────────────────────┘
-```
+[화면으로 보기](#화면으로-보기) · [기능](#기능) · [내려받기와 설치](#내려받기와-설치) · [AI 연결과 도구](#ai-연결과-도구) · [소스에서 빌드](#소스에서-빌드하고-실행하기) · [릴리스 노트](docs/releases/v1.1.0.md) · [English](#english)
+
+[![최신 릴리스](https://img.shields.io/github/v/release/CoreDotToday/coredotdocs?label=%EC%B5%9C%EC%8B%A0%20%EB%A6%B4%EB%A6%AC%EC%8A%A4)](https://github.com/CoreDotToday/coredotdocs/releases/latest) [![CI](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml/badge.svg)](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml) [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
+## 화면으로 보기
+
+### 말로 시키면 AI가 문서를 직접 고칩니다
+
+맨 위 화면은 한글 보고서에서 AI에게 문단을 다듬고 한 줄을 넣어 달라고 시킨 직후입니다. Word 문서에서도 똑같습니다. 아래는 표에 행을 하나 넣고 숫자를 강조해 달라고 한 결과입니다.
+
+<p align="center">
+  <img src="docs/assets/screen-word.png" width="100%" alt="Word 문서 편집 화면. 왼쪽 문서의 표 맨 아래에 ‘재문의’ 행이 생기고 41%가 빨간 굵은 글씨로 바뀌었다. 오른쪽 AI 패널에는 요청한 글, 실행된 도구 세 개, AI의 한 줄 답, ‘바뀐 곳 2’와 ‘AI 편집 되돌리기’가 보인다">
+</p>
+
+오른쪽 AI 패널을 위에서부터 읽으면 이렇습니다.
+
+1. **바뀐 곳 2** — AI가 방금 고친 곳의 목록입니다. 한글 문서에서는 편집기 안에도 나타납니다(맨 위 화면에서 고친 문단의 주황색 표시와, 새로 넣은 줄의 파란색 선택).
+2. **요청한 글** — 평소 말하듯 적습니다.
+3. **도구 세 줄** — AI가 실제로 실행한 도구입니다(편집 둘, 확인하려고 다시 읽기 하나). 눌러 펼치면 무엇을 어떻게 바꿨는지 보입니다.
+4. **AI의 답** — 고친 내용을 알려 줍니다.
+
+마음에 들지 않는 결과는 **AI 편집 되돌리기**로 되돌릴 수 있습니다. 그 뒤에 직접 고친 내용이 있으면 함께 되돌릴지 확인합니다.
+
+화면 속 문서는 설명을 위해 지어낸 예시입니다. 실제 기관·수치와 관계없습니다.
+
+### 누가 무엇을 고쳤는지 남고, 되돌릴 수 있습니다
+
+사람이 타이핑한 것(`user`)과 AI가 고친 것(`ai`)이 모두 리비전으로 쌓입니다. 아래 화면의 리비전 2·3은 AI가 표와 글자 모양을 고친 것이고, 4는 사람이 “확인한 내용은 기록에 남깁니다.”라는 문장을 직접 덧붙인 것입니다. 리비전은 지워지지 않고, 되돌리기는 과거 내용을 새 리비전으로 복제합니다.
+
+<p align="center">
+  <img src="docs/assets/screen-revisions.png" width="100%" alt="Word 문서 옆의 리비전 패널. ‘한 단계 되돌리기’ 단추 아래에 리비전 4 user 편집기에서 고침, 3 ai 글자 모양 바꿈, 2 ai 표에 행 넣음, 1 user 새 문서가 시간과 함께 나열되어 있다">
+</p>
+
+### 열고, 만들고, 이어서 씁니다
+
+시작 화면에서 HWPX·HWP·DOCX 파일을 열거나 새 문서를 만듭니다. 열었던 문서는 리비전과 함께 앱 안에 남아 다음에 이어서 고칠 수 있습니다.
+
+<p align="center">
+  <img src="docs/assets/screen-start.png" width="100%" alt="시작 화면. 문서 열기, 새 한글 문서, 새 Word 문서 단추와 최근 문서 두 개, 이 앱의 문서 목록, AI 연결 안내가 있다">
+</p>
+
+<sub>화면은 1.1.0의 웹판을 브라우저에서 찍은 것이고, 데스크톱 앱도 같은 화면을 씁니다(데스크톱 앱의 시작 화면에는 Claude Desktop·Claude Code·Codex 연결 단추가 있습니다). 문서는 모두 지어낸 예시이고, AI의 편집과 답은 꾸미지 않은 실제 실행 결과입니다(앱 안 채팅, Claude Sonnet 5.5). 만든 방법은 [docs/assets](docs/assets/README.md)에 있습니다.</sub>
+
+## 기능
+
+**문서 편집**
+
+- **한글 문서(HWPX·HWP)** — 쪽 모양 그대로 고칩니다. 인터넷 없이도 동작합니다. 옛 HWP(.hwp)는 열 때 HWPX로 바꾸고, 저장할 때 위치를 묻습니다(원본 파일은 그대로). ([rhwp-studio](https://github.com/edwardkim/rhwp) 0.8.7, MIT — 소스에서 직접 빌드해 우리 서버가 제공합니다.)
+- **Word 문서(DOCX)** — 쪽 모양 그대로 타이핑하고 서식 막대로 글꼴·크기·색·정렬·줄 간격을 고칩니다. 머리말·꼬리말·각주는 두 번 눌러 그 자리에서 고치고, 여러 단 구역은 단 자리대로 그립니다. 저장할 때 바뀌지 않은 문단은 원본 그대로 둡니다(원본 XML 바이트 유지; 편집기는 Tiptap).
+
+**AI와 함께**
+
+- **앱 안 AI 채팅** — Claude·GPT·Gemini·Grok·DeepSeek·Meta·OpenRouter 모델을 골라 대화하며 고칩니다. 고른 모델의 1K 토큰당 크레딧이 표시됩니다. [core.today](https://core.today) LLM 게이트웨이를 쓰며, 사용자가 자기 API 키(`cdt_…`)를 AI 패널에 넣습니다.
+- **외부 AI 앱 연결(MCP)** — 메뉴 AI → *Claude Desktop / Claude Code / Codex에 연결…* 을 누르면 각 앱 설정에 이 앱의 MCP 서버가 등록됩니다.
+- **살아 있는 편집** — 문서가 열려 있으면 AI의 편집이 편집기 안에서 바로 일어납니다. 변경 하나가 실행 취소 한 단계이고, 바뀐 곳이 표시되며, 문서를 다시 읽지 않습니다. (편집기 안의 플러그인이 실행하고, 편집기가 없으면 서버가 lxml로 실행합니다.)
+
+**기록과 복구**
+
+- **리비전** — 사람과 AI의 모든 편집이 지워지지 않는 리비전으로 남습니다(append-only, 행위자·도구 인자 기록). 되돌리기는 과거 리비전을 새 리비전으로 복제합니다.
+- **실시간 반영과 충돌 복구** — AI 편집이 화면에 바로 반영되고(SSE), 사람이 입력을 잠시 멈추면 앱의 사본과 동기화합니다. 외부 변경과 미동기화 입력이 겹치면 입력 내용을 별도의 ‘충돌 복구’ 문서에 보관한 뒤 외부 변경을 받습니다. 사본 생성에 실패하면 화면의 편집 내용을 유지하고 오류를 알립니다.
+- **코어닷독스 도움말** — `F1` 또는 **도움말 → 코어닷독스 도움말**에서 문서 열기·저장, 편집, AI 설정, 외부 앱 연결, 리비전, 단축키, 문제 해결을 검색합니다. 도움말은 앱에 포함되어 오프라인에서도 열리며, **코어닷독스 정보**에서 현재 버전과 GitHub 릴리스 링크를 확인할 수 있습니다.
 
 ## 내려받기와 설치
 
@@ -61,18 +111,33 @@ shasum -a 256 ~/Downloads/coredotdocs-1.1.0-arm64.dmg               # macOS (터
 
 문서 사본·설정·로그는 앱 폴더가 아니라 사용자 폴더에 둡니다: `%APPDATA%\coredotdocs\`(Windows), `~/Library/Application Support/coredotdocs/`(macOS). 앱 안 AI 채팅을 쓰려면 [core.today](https://core.today)의 API 키가 필요하고, 편집과 외부 AI 앱 연결(MCP)은 키 없이 됩니다. 사용법은 앱의 **도움말**(`F1`)에 있습니다.
 
-## 주요 기능
+## AI 연결과 도구
 
-- **HWPX WYSIWYG 편집** — [rhwp-studio](https://github.com/edwardkim/rhwp) 0.8.7(MIT)을 소스에서 직접 빌드해 우리 서버가 제공합니다(오프라인 동작). 옛 HWP(.hwp)는 열 때 HWPX로 바꾸고, 저장할 때 위치를 묻습니다(원본 파일은 그대로).
-- **DOCX WYSIWYG 편집** — Tiptap 편집기로 쪽 모양 그대로 타이핑하고 서식 막대로 글꼴·크기·색·정렬·줄 간격을 고칩니다. 머리말·꼬리말·각주는 두 번 눌러 그 자리에서 고치고, 여러 단 구역은 단 자리대로 그립니다. 저장할 때 바뀌지 않은 문단은 원본 XML 바이트를 그대로 둡니다.
-- **앱 안 AI 채팅** — [core.today](https://core.today) LLM 게이트웨이를 쓰며, 사용자가 자기 `CDT_API_KEY`를 넣습니다. Claude·GPT·Gemini·Grok·DeepSeek·Meta·OpenRouter 모델을 고를 수 있고, 고른 모델의 1K 토큰당 크레딧이 표시됩니다.
-- **외부 AI 앱 연결(MCP)** — 메뉴 AI → *Claude Desktop / Claude Code / Codex에 연결…* 을 누르면 각 앱 설정에 이 앱의 MCP 서버가 등록됩니다.
-- **살아 있는 편집** — 편집기가 문서를 열고 있으면 AI 편집은 편집기 안의 플러그인이 실행합니다. 변경 하나가 실행 취소 한 단계이고, 바뀐 곳이 표시되며, 문서를 다시 읽지 않습니다. 편집기가 없으면 서버(lxml)가 실행합니다.
-- **리비전** — 사람과 AI의 모든 편집이 append-only 리비전으로 남습니다(행위자·도구 인자 기록). 되돌리기는 과거 리비전을 새 리비전으로 복제합니다.
-- **실시간 반영과 충돌 복구** — SSE로 AI 편집이 화면에 반영되고, 사람이 입력을 잠시 멈추면 앱의 사본과 동기화합니다. 외부 변경과 미동기화 입력이 겹치면 입력 내용을 별도의 ‘충돌 복구’ 문서에 보관한 뒤 외부 변경을 받습니다. 사본 생성에 실패하면 화면의 편집 내용을 유지하고 오류를 알립니다.
-- **코어닷독스 도움말** — `F1` 또는 **도움말 → 코어닷독스 도움말**에서 문서 열기·저장, 편집, AI 설정, 외부 앱 연결, 리비전, 단축키, 문제 해결을 검색합니다. 도움말은 앱에 포함되어 오프라인에서도 열리며, **코어닷독스 정보**에서 현재 버전과 GitHub 릴리스 링크를 확인할 수 있습니다.
+AI를 쓰는 길은 두 가지이고, 둘 다 같은 도구로 같은 문서를 고칩니다.
 
-## 빠른 시작 (소스에서 빌드)
+| | 앱 안 AI 채팅 | 외부 AI 앱 (MCP) |
+|---|---|---|
+| 무엇으로 | 문서 화면 오른쪽의 **AI 패널** | Claude Desktop · Claude Code · Codex |
+| 준비 | [core.today](https://core.today)의 API 키(`cdt_…`)를 패널에 넣습니다 | 메뉴 **AI → … 에 연결…** 을 누릅니다 (키 필요 없음) |
+| 웹판에서는 | 같음 | 시작 화면의 **AI 세션 토큰 발급**이 설정 JSON과 `claude mcp add-json` 명령을 만들어 줍니다 |
+
+### AI 도구
+
+앱 안 채팅과 외부 MCP 클라이언트가 같은 도구를 씁니다. 모든 입력은 경계가 있는 JSON Schema로 먼저 검증합니다.
+
+| 분류 | 도구 |
+|---|---|
+| 읽기 | `list_documents` `read_document` `document_info` `find_text` `list_fields` `list_fonts` `list_notes` |
+| 글 편집 | `replace_text` `set_paragraph_text` `insert_content` `delete_blocks` `fill_fields` `insert_image` |
+| 서식 | `format_text` `format_paragraphs` `set_page_setup` |
+| 표 | `insert_table` `set_table_cells` `format_table` `insert_table_rows` `delete_table_rows` `merge_table_cells` `split_table_cell` `shade_table_cells` |
+| 편집기 전용 | `read_selection` `replace_selection` `format_selection` `insert_note` `edit_note` `insert_toc` |
+| 문서 | `create_document` `undo_last_edit` |
+
+선택 범위 편집, 각주, 차례, 칸 합치기·나누기·음영은 HWPX 편집기가 열려 있을 때만 됩니다.
+코딩 에이전트용 사용 규칙은 [`skills/coredotdocs/SKILL.md`](skills/coredotdocs/SKILL.md)에 있습니다(`backend/scripts/gen_skill.py`가 레지스트리에서 생성).
+
+## 소스에서 빌드하고 실행하기
 
 ```bash
 git clone https://github.com/CoreDotToday/coredotdocs.git
@@ -81,7 +146,7 @@ cd coredotdocs
 
 필요한 것: Python 3.13+와 [uv](https://docs.astral.sh/uv/), Node.js 24와 pnpm 12. 웹 서비스는 Docker도 필요합니다.
 
-### 데스크톱 앱 (권장)
+### 데스크톱 앱
 
 Windows에서는 PowerShell로 빌드합니다(Windows x64):
 
@@ -94,6 +159,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 기본 출력은 `desktop/dist/coredotdocs-<버전>-setup.exe`와 `desktop/dist/win-unpacked/coredotdocs.exe`입니다. 설치 없이 실행할 때나 실행 폴더를 옮길 때는 `win-unpacked` 전체를 함께 보관하세요.
+
+<details>
+<summary>Windows 빌드 자세히: 설치 위치, 별도 출력 폴더, 패키지 점검, 릴리스 워크플로</summary>
 
 Windows 1.0 설치 파일은 관리자 권한 없이 현재 사용자에게 설치하며, 기본 위치는 `%LOCALAPPDATA%\Programs\coredotdocs`입니다. 설치 폴더 선택 화면 없이 진행하고, 기존 현재 사용자 설치를 업그레이드할 때는 등록된 설치 위치를 유지합니다. 문서 사본과 로그는 `%APPDATA%\coredotdocs`에 보관합니다.
 
@@ -115,6 +183,8 @@ node desktop/scripts/smoke-app-win.cjs desktop/dist-next/win-unpacked/coredotdoc
 ```
 
 릴리스의 Windows 설치 파일은 GitHub Actions의 `release-build` 워크플로가 만듭니다(`.github/workflows/release-build.yml`). `release/**` 브랜치나 `v*` 태그를 올리면, 또는 Actions 탭에서 수동으로 실행하면 Windows 러너가 같은 `pnpm build:win`으로 빌드하고, 위 패키지 점검과 MCP 점검·설치·제거 시험을 통과한 설치 파일·SHA-256·제3자 고지 묶음을 산출물로 남깁니다. 워크플로는 게시하지 않습니다 — 릴리스는 그 산출물로 사람이 올립니다. macOS 설치 이미지는 아직 Actions에서 만들지 못합니다: 검토된 macOS 고지 목록이 런타임을 알아보는 값이 목록을 만든 Mac에서만 맞기 때문입니다(`desktop/licenses/README.md`의 "Known limit"). 그래서 그 Mac에서, 홈 폴더 밖에 태그를 새로 받아 빌드합니다 — 작업 폴더에서 바로 만든 패키지에는 그 폴더의 경로(사용자 이름)가 들어가므로 공개용으로 쓰지 않습니다.
+
+</details>
 
 빌드는 uv가 내려받는 Python 3.13.18을 쓰는데, 같은 버전 번호라도 uv 버전에 따라 다른 python-build-standalone 빌드가 내려옵니다. 패키징의 라이선스 검사는 검토한 빌드(20261026)와 다르면 멈춥니다. **uv 0.13.6 또는 0.13.7**이 그 빌드를 줍니다(워크플로는 0.13.7로 고정). 더 새 uv로 빌드하려면 `desktop/licenses/README.md`의 절차로 고지 목록을 먼저 갱신합니다.
 
@@ -185,22 +255,6 @@ cd frontend && pnpm install && pnpm dev   # 처음 한 번 rhwp WASM 복사와 r
 
 MCP 브리지는 `EDITOR_API_URL` 또는 `EDITOR_STATE_FILE`(데스크톱 앱의 `server.json`)로 서버를 찾고, `EDITOR_AI_TOKEN`으로 인증합니다.
 
-## AI 도구
-
-앱 안 채팅과 외부 MCP 클라이언트가 같은 도구를 씁니다. 모든 입력은 경계가 있는 JSON Schema로 먼저 검증합니다.
-
-| 분류 | 도구 |
-|---|---|
-| 읽기 | `list_documents` `read_document` `document_info` `find_text` `list_fields` `list_fonts` `list_notes` |
-| 글 편집 | `replace_text` `set_paragraph_text` `insert_content` `delete_blocks` `fill_fields` `insert_image` |
-| 서식 | `format_text` `format_paragraphs` `set_page_setup` |
-| 표 | `insert_table` `set_table_cells` `format_table` `insert_table_rows` `delete_table_rows` `merge_table_cells` `split_table_cell` `shade_table_cells` |
-| 편집기 전용 | `read_selection` `replace_selection` `format_selection` `insert_note` `edit_note` `insert_toc` |
-| 문서 | `create_document` `undo_last_edit` |
-
-선택 범위 편집, 각주, 차례, 칸 합치기·나누기·음영은 HWPX 편집기가 열려 있을 때만 됩니다.
-코딩 에이전트용 사용 규칙은 [`skills/coredotdocs/SKILL.md`](skills/coredotdocs/SKILL.md)에 있습니다(`backend/scripts/gen_skill.py`가 레지스트리에서 생성).
-
 ## 테스트
 
 ```bash
@@ -240,6 +294,12 @@ docs/               설계 기록
 - DOCX의 HTML 조각(altChunk)은 변환하지 않고 미리보기로 보이며 저장할 때 그대로 남습니다. 미주는 문서 끝에 모아 보입니다.
 - 외부 편집과 입력이 겹쳐 복구 사본이 만들어졌다면 **시작 화면 → 이 앱의 문서**에서 이름에 ‘충돌 복구’가 들어간 문서를 열어 비교하고 필요한 내용을 옮기세요. 앱의 사본에 동기화하는 것과 원본 파일에 저장하는 것은 별개이며, 닫기 전에 `Ctrl+S`로 저장하세요.
 
+## 버전
+
+- **1.1.0** (2026-12-16) — Windows x64, macOS arm64 · [릴리스 노트](docs/releases/v1.1.0.md) · [검증 기록](docs/releases/v1.1.0-validation.md)
+- **1.0.0** (2026-10-28) — Windows x64 · [릴리스 노트](docs/releases/v1.0.0.md) · [검증 결과](docs/releases/v1.0.0-validation.md)
+- [모든 릴리스](https://github.com/CoreDotToday/coredotdocs/releases)
+
 ## 서드파티 코드와 라이선스
 
 이 저장소는 [Apache License 2.0](LICENSE)으로 배포합니다. 서드파티 고지는 [`NOTICE`](NOTICE)에 있습니다.
@@ -255,3 +315,12 @@ Apache 파생 코드는 `third_party/`의 두 폴더에만 있고, `scripts/chec
 ## 공개 저장소 이력
 
 개인 이메일이 포함된 이전 개발 이력은 비공개 보관본에 남기고, 공개 저장소는 GitHub 비공개 이메일 주소로 새 이력을 시작했습니다. 이전 비공개 저장소의 클론이 있다면 새로 클론해서 작업해 주세요. 과거 브랜치·태그를 새 저장소로 병합하거나 강제 푸시하지 마세요.
+
+## English
+
+**Core.Docs (coredotdocs)** is an AI-assisted editor for Korean Hangul (HWPX/HWP) and Word (DOCX) documents.
+It pairs a WYSIWYG editor (rhwp-studio for HWPX, Tiptap for DOCX) with an AI side panel and an MCP server,
+so Claude Desktop, Claude Code, Codex or the built-in chat can read and edit the open document.
+Every edit — by a person or by AI — is stored as an append-only revision and can be undone.
+Ships as a desktop app (FastAPI + SQLite bundled, no Docker needed) or as a Docker web service (PostgreSQL).
+Installers for Windows x64 and macOS (Apple Silicon) are on the [releases page](https://github.com/CoreDotToday/coredotdocs/releases/latest); both are unsigned.
