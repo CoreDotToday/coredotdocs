@@ -28,6 +28,7 @@ The reviewed Windows inventory (`python-runtime-3.13.18.json`) is untouched and 
 | Tcl/Tk is **not** distributed | The runtime has it as separate libraries (`libtcl9.0.dylib`, `_tkinter`). `collect-python-licenses.py` stops the build if PyInstaller collected any of them (it does not today: the bundle's only runtime library is `libpython3.13.dylib`) |
 | libuv 1.52.1 (MIT) is distributed, inside uvloop | uvloop is installed only off Windows and links libuv statically; its wheel carries uvloop's notices but not libuv's. Version: the installed uvloop reports it at run time. Notices: `LICENSE` and `LICENSE-extra` at the commit uvloop 0.23.0 pins as its `vendor/libuv` submodule |
 | The bundle was built from this exact runtime | `runtimeBinarySha256` is the SHA-256 of the runtime's `lib/libpython3.13.dylib`. The build records the runtime file it read; the packager requires an exact match. (The copy inside the bundle is re-signed by PyInstaller and differs byte for byte, so it cannot be compared directly as on Windows.) |
+| ↳ limit found after approval | That SHA-256 is specific to the Mac and account the inventory was prepared on: uv writes the install path into the library when it installs the runtime. Elsewhere the same upstream build fails this check (see `README.md`, "Known limit of the macOS inventory"). A path-independent value would change this file and need a new review |
 
 ## What to look at before approving
 

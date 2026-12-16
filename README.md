@@ -5,8 +5,8 @@
 [![CI](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml/badge.svg)](https://github.com/CoreDotToday/coredotdocs/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**1.1.0** — [릴리스 노트](docs/releases/v1.1.0.md) · [검증 기록](docs/releases/v1.1.0-validation.md). Windows x64 설치 파일은 `release-build` 워크플로에서 만들어 점검을 통과했고, 아직 릴리스로 게시하지 않았습니다(검증 기록의 "설치 파일").
-게시된 설치 파일은 **1.0.0 Windows x64**입니다 — [릴리스 노트](docs/releases/v1.0.0.md) · [검증 결과](docs/releases/v1.0.0-validation.md) · [GitHub 릴리스 및 다운로드](https://github.com/CoreDotToday/coredotdocs/releases).
+**최신 버전 1.1.0** — Windows(x64)와 macOS(Apple Silicon) 설치 파일을 [GitHub 릴리스](https://github.com/CoreDotToday/coredotdocs/releases/latest)에서 받습니다 → [내려받기와 설치](#내려받기와-설치) · [릴리스 노트](docs/releases/v1.1.0.md) · [검증 기록](docs/releases/v1.1.0-validation.md)
+이전 판 1.0.0(Windows x64) — [릴리스 노트](docs/releases/v1.0.0.md) · [검증 결과](docs/releases/v1.0.0-validation.md) · [모든 릴리스](https://github.com/CoreDotToday/coredotdocs/releases)
 
 > **English** — coredotdocs is an AI-assisted editor for Korean Hangul (HWPX/HWP) and Word (DOCX) documents.
 > It pairs a WYSIWYG editor (rhwp-studio for HWPX, Tiptap for DOCX) with an AI side panel and an MCP server,
@@ -27,6 +27,40 @@
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
+## 내려받기와 설치
+
+[최신 릴리스](https://github.com/CoreDotToday/coredotdocs/releases/latest)에서 쓰는 컴퓨터에 맞는 파일을 받습니다. 설치하면 Docker나 다른 프로그램 없이 바로 실행됩니다.
+
+| 컴퓨터 | 받을 파일 | 서명 |
+|---|---|---|
+| Windows (x64) | `coredotdocs-1.1.0-setup.exe` | 코드 서명 없음 |
+| Mac (Apple Silicon: M1 이후) | `coredotdocs-1.1.0-arm64.dmg` | ad-hoc 서명, Apple 공증 없음 |
+
+인텔 Mac과 Linux용 설치 파일은 없습니다. 두 파일 모두 태그 `v1.1.0`의 공개된 소스에서 만들었고, 만든 뒤 패키지된 앱을 실제로 띄워 점검을 통과한 것입니다. Windows 파일은 GitHub Actions(`release-build` 워크플로)가, macOS 파일은 Apple Silicon Mac에서 그 태그를 새로 받아 만들었습니다 — [검증 기록](docs/releases/v1.1.0-validation.md).
+
+**받은 파일 확인.** 두 파일은 게시자 서명이 없으므로, 릴리스에 함께 있는 `SHA256SUMS.txt`의 값과 같은지 먼저 확인하세요.
+
+```powershell
+Get-FileHash .\coredotdocs-1.1.0-setup.exe -Algorithm SHA256      # Windows (PowerShell)
+```
+
+```bash
+shasum -a 256 ~/Downloads/coredotdocs-1.1.0-arm64.dmg               # macOS (터미널)
+```
+
+**Windows.** 설치 파일을 실행합니다. 관리자 권한 없이 현재 사용자에게 설치됩니다(`%LOCALAPPDATA%\Programs\coredotdocs`). 서명이 없어 "Windows의 PC 보호" 화면이 나오면 **추가 정보 → 실행**을 누릅니다.
+
+**macOS.** dmg를 열어 `coredotdocs`를 `Applications` 폴더로 끌어 놓고 실행합니다. Apple 공증이 없어 처음에는 macOS가 열기를 막습니다. 체크섬을 확인한 파일이라면 다음 중 하나로 엽니다.
+
+1. 한 번 열어 경고를 닫은 뒤, **시스템 설정 → 개인정보 보호 및 보안**의 아래쪽에서 **그래도 열기**를 누릅니다.
+2. 그 단추가 없거나 "손상되어 열 수 없습니다"라고 나오면, 터미널에서 내려받은 파일 표시를 지웁니다.
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/coredotdocs.app
+   ```
+
+문서 사본·설정·로그는 앱 폴더가 아니라 사용자 폴더에 둡니다: `%APPDATA%\coredotdocs\`(Windows), `~/Library/Application Support/coredotdocs/`(macOS). 앱 안 AI 채팅을 쓰려면 [core.today](https://core.today)의 API 키가 필요하고, 편집과 외부 AI 앱 연결(MCP)은 키 없이 됩니다. 사용법은 앱의 **도움말**(`F1`)에 있습니다.
+
 ## 주요 기능
 
 - **HWPX WYSIWYG 편집** — [rhwp-studio](https://github.com/edwardkim/rhwp) 0.8.7(MIT)을 소스에서 직접 빌드해 우리 서버가 제공합니다(오프라인 동작). 옛 HWP(.hwp)는 열 때 HWPX로 바꾸고, 저장할 때 위치를 묻습니다(원본 파일은 그대로).
@@ -38,7 +72,7 @@
 - **실시간 반영과 충돌 복구** — SSE로 AI 편집이 화면에 반영되고, 사람이 입력을 잠시 멈추면 앱의 사본과 동기화합니다. 외부 변경과 미동기화 입력이 겹치면 입력 내용을 별도의 ‘충돌 복구’ 문서에 보관한 뒤 외부 변경을 받습니다. 사본 생성에 실패하면 화면의 편집 내용을 유지하고 오류를 알립니다.
 - **코어닷독스 도움말** — `F1` 또는 **도움말 → 코어닷독스 도움말**에서 문서 열기·저장, 편집, AI 설정, 외부 앱 연결, 리비전, 단축키, 문제 해결을 검색합니다. 도움말은 앱에 포함되어 오프라인에서도 열리며, **코어닷독스 정보**에서 현재 버전과 GitHub 릴리스 링크를 확인할 수 있습니다.
 
-## 빠른 시작
+## 빠른 시작 (소스에서 빌드)
 
 ```bash
 git clone https://github.com/CoreDotToday/coredotdocs.git
@@ -80,11 +114,11 @@ $env:OUT_DIR = $null
 node desktop/scripts/smoke-app-win.cjs desktop/dist-next/win-unpacked/coredotdocs.exe
 ```
 
-Windows PC 없이 설치 파일을 만들려면 GitHub Actions의 `release-build` 워크플로를 수동으로 실행합니다(`.github/workflows/release-build.yml`): Windows 러너에서 같은 `pnpm build:win`으로 빌드하고, 위 점검과 MCP 점검·설치·제거 시험을 통과한 설치 파일과 SHA-256을 산출물로 남깁니다.
+릴리스의 Windows 설치 파일은 GitHub Actions의 `release-build` 워크플로가 만듭니다(`.github/workflows/release-build.yml`). `release/**` 브랜치나 `v*` 태그를 올리면, 또는 Actions 탭에서 수동으로 실행하면 Windows 러너가 같은 `pnpm build:win`으로 빌드하고, 위 패키지 점검과 MCP 점검·설치·제거 시험을 통과한 설치 파일·SHA-256·제3자 고지 묶음을 산출물로 남깁니다. 워크플로는 게시하지 않습니다 — 릴리스는 그 산출물로 사람이 올립니다. macOS 설치 이미지는 아직 Actions에서 만들지 못합니다: 검토된 macOS 고지 목록이 런타임을 알아보는 값이 목록을 만든 Mac에서만 맞기 때문입니다(`desktop/licenses/README.md`의 "Known limit"). 그래서 그 Mac에서, 홈 폴더 밖에 태그를 새로 받아 빌드합니다 — 작업 폴더에서 바로 만든 패키지에는 그 폴더의 경로(사용자 이름)가 들어가므로 공개용으로 쓰지 않습니다.
 
 빌드는 uv가 내려받는 Python 3.13.18을 쓰는데, 같은 버전 번호라도 uv 버전에 따라 다른 python-build-standalone 빌드가 내려옵니다. 패키징의 라이선스 검사는 검토한 빌드(20261026)와 다르면 멈춥니다. **uv 0.13.6 또는 0.13.7**이 그 빌드를 줍니다(워크플로는 0.13.7로 고정). 더 새 uv로 빌드하려면 `desktop/licenses/README.md`의 절차로 고지 목록을 먼저 갱신합니다.
 
-macOS·Linux용 셸 스크립트도 있습니다. Python 네이티브 라이브러리 고지는 플랫폼마다 따로 검토하며, 검토를 마친 것은 Windows x64와 macOS arm64(Apple Silicon, 2026-12-16 승인)입니다. 그 밖의 플랫폼(macOS x64, Linux)은 해당 플랫폼의 실제 런타임 구성과 고지를 검토하기 전까지 패키징을 중단합니다. macOS arm64의 목록은 `desktop/licenses/python-runtime-3.13.18-darwin-arm64.json`, 그 근거와 검토 항목은 `desktop/licenses/REVIEW-darwin-arm64.md`에 있습니다. 1.1.0의 macOS arm64 설치 이미지(dmg)는 Apple Silicon Mac에서 만들어 패키지·MCP 점검을 통과했지만 ad-hoc 서명이고 공증이 없으며, 공개 릴리스에는 포함하지 않았습니다 — [검증 기록](docs/releases/v1.1.0-validation.md). 패키지 점검 스크립트(`smoke-app-win.cjs`·`smoke-mcp-win.cjs`)는 이름과 달리 macOS의 `.app`에도 씁니다. 빌드 명령은 다음과 같습니다:
+macOS·Linux용 셸 스크립트도 있습니다. Python 네이티브 라이브러리 고지는 플랫폼마다 따로 검토하며, 검토를 마친 것은 Windows x64와 macOS arm64(Apple Silicon, 2026-12-16 승인)입니다. 그 밖의 플랫폼(macOS x64, Linux)은 해당 플랫폼의 실제 런타임 구성과 고지를 검토하기 전까지 패키징을 중단합니다. macOS arm64의 목록은 `desktop/licenses/python-runtime-3.13.18-darwin-arm64.json`, 그 근거와 검토 항목은 `desktop/licenses/REVIEW-darwin-arm64.md`에 있습니다. 패키지 점검 스크립트(`smoke-app-win.cjs`·`smoke-mcp-win.cjs`)는 이름과 달리 macOS의 `.app`에도 씁니다. 빌드 명령은 다음과 같습니다:
 
 ```bash
 cd desktop
@@ -202,7 +236,7 @@ docs/               설계 기록
 ## 호환성과 한계
 
 - 1.0.0에서는 실제 Windows Microsoft Word와 한컴오피스에서 시험 문서를 열고 재저장한 뒤 다시 읽는 왕복을 확인했습니다. 대상과 결과는 [검증 기록](docs/releases/v1.0.0-validation.md)에 있습니다. 모든 문서의 완전한 호환성을 뜻하지는 않습니다. 1.1.0에서는 이 왕복 검사를 다시 하지 않았습니다(한글 편집 엔진은 1.0.0과 같은 rhwp 0.8.7이고, DOCX 엔진은 올렸습니다 — 무엇으로 확인했는지는 [1.1.0 검증 기록](docs/releases/v1.1.0-validation.md)).
-- 공개 릴리스에 macOS·Linux 패키지는 없습니다. macOS arm64는 직접 빌드할 수 있고(서명·공증 없음), macOS x64와 Linux는 위 "데스크톱 앱"의 설명대로 네이티브 라이브러리 고지 검토가 먼저입니다.
+- 설치 파일은 Windows x64와 macOS arm64(Apple Silicon)뿐입니다. 둘 다 게시자 서명이 없고 macOS는 공증도 없습니다. macOS x64와 Linux는 위 "데스크톱 앱"의 설명대로 네이티브 라이브러리 고지 검토가 먼저입니다.
 - DOCX의 HTML 조각(altChunk)은 변환하지 않고 미리보기로 보이며 저장할 때 그대로 남습니다. 미주는 문서 끝에 모아 보입니다.
 - 외부 편집과 입력이 겹쳐 복구 사본이 만들어졌다면 **시작 화면 → 이 앱의 문서**에서 이름에 ‘충돌 복구’가 들어간 문서를 열어 비교하고 필요한 내용을 옮기세요. 앱의 사본에 동기화하는 것과 원본 파일에 저장하는 것은 별개이며, 닫기 전에 `Ctrl+S`로 저장하세요.
 

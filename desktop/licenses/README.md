@@ -68,8 +68,20 @@ on 2026-12-16 by `scripts/prepare-python-runtime-licenses-macos.py` and approved
 the owner the same day; the approval is recorded in its `review` block.
 `REVIEW-darwin-arm64.md` lists what the inventory claims, the evidence for each
 claim and what a review looks at. Regenerating it against different upstream data
-changes its digest and stops packaging until it is reviewed again. Off Windows the packager compares the runtime library the
-build read, not the bundled copy, because PyInstaller re-signs Mach-O files.
+changes its digest and stops packaging until it is reviewed again. Off Windows the
+packager compares the runtime library the build read, not the bundled copy, because
+PyInstaller re-signs Mach-O files.
+
+**Known limit of the macOS inventory: it only passes on the Mac it was prepared on.**
+uv writes the install path into `lib/libpython3.13.dylib` when it installs the runtime
+(the library's install name), so the recorded `runtimeBinarySha256` differs on every
+machine and user account. On any other Mac, including GitHub's macOS runners, the same
+python-build-standalone build stops with `Native Python binary does not match reviewed
+runtime` (release-build run 49706424495, 2026-12-16). The 1.1.0 disk image was therefore
+built on that Mac, from a clean checkout of the release tag outside the home folder.
+Fixing this means recording a value that does not depend on the path (for example a
+digest of the library's code and data sections), which changes the inventory's content
+and needs the owner's review again; until then the workflow's macOS job runs only on request.
 
 Run `node --test desktop/scripts/collect-licenses.test.cjs` for corruption,
 missing-file, unexpected-binary and copied-WASM regression checks.

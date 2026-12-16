@@ -1,11 +1,16 @@
 name: release-build
 # 설치 파일을 그 운영체제에서 직접 만든다: Windows(NSIS 설치 파일)와 macOS(dmg). 백엔드를 PyInstaller로 묶으므로 교차 빌드가 되지 않는다.
 # 만든 뒤 패키지된 앱을 격리 프로필로 띄워 스모크 테스트를 돌리고(내장 서버·화면·도움말·문서 생성·HWP 변환·PDF·MCP), 통과한 것만 산출물로 올린다.
-# 실행: release/** 브랜치나 v* 태그를 올리면 두 설치 파일을 만든다. Actions 탭의 수동 실행(workflow_dispatch)으로도 돈다.
+# 실행: release/** 브랜치나 v* 태그를 올리면 Windows 설치 파일을 만든다. Actions 탭의 수동 실행(workflow_dispatch)으로도 돈다.
 # 릴리스 게시는 하지 않는다: 설치 파일·체크섬·제3자 고지 묶음을 산출물로만 남기고, 게시는 사람이 그 산출물로 한다.
-# 공개하는 설치 파일은 여기서 만든 것을 쓴다 — 개인 컴퓨터에서 만든 것에는 그 컴퓨터의 경로(사용자 이름)가 들어간다.
+# macOS 작업은 수동 실행에서 요청했을 때만 돌고, 지금은 라이선스 검사에서 멈춘다(아래 macos 작업의 설명).
 on:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "macOS(dmg)도 만든다 — 지금은 러너에서 라이선스 검사가 멈춘다 (desktop/licenses/README.md의 macOS 항목)"
+        type: boolean
+        default: false
   push:
     branches: ["release/**"]
     tags: ["v*"]
@@ -77,8 +82,12 @@ jobs:
             !desktop/dist/**/user-data/**
           if-no-files-found: ignore
   macos:
-    # 패키징의 라이선스 검사는 플랫폼마다 검토된 고지 목록을 요구한다. macOS arm64의 목록은 2026-12-16에 검토되었다
-    # (desktop/licenses/python-runtime-3.13.18-darwin-arm64.json). 목록이 바뀌면 다시 검토될 때까지 이 작업이 멈춘다.
+    # macOS arm64의 고지 목록은 2026-12-16에 검토되었지만(desktop/licenses/python-runtime-3.13.18-darwin-arm64.json), 그 목록이
+    # 런타임을 알아보는 값(lib/libpython3.13.dylib의 SHA-256)이 컴퓨터마다 다르다: uv가 설치할 때 이 라이브러리에 설치 경로를
+    # 적어 넣는다. 그래서 목록을 만든 Mac이 아닌 곳(이 러너)에서는 "Native Python binary does not match reviewed runtime"으로
+    # 멈춘다(2026-12-16 실행 49706424495). 경로와 무관한 값으로 바꾸면 목록의 내용이 바뀌므로 소유자의 재검토가 필요하다.
+    # 그때까지 이 작업은 요청했을 때만 돈다.
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-latest # Apple Silicon
     timeout-minutes: 60
     steps:
