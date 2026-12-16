@@ -1,0 +1,41 @@
+<!doctype html>
+<!--
+  docs/assets/hero.png 의 원본 레이아웃.
+  hero-shot.png: 앱(웹판)을 1200×780 창, 배율 2로 찍은 화면. 저장소에는 넣지 않는다 — 다시 만들 때 새로 찍어 이 파일 옆에 둔다.
+  렌더링: 헤드리스 Chromium, 뷰포트 1320×1031, 배율 1.5, 배경 투명. 글꼴 Pretendard가 설치되어 있어야 한다.
+-->
+<html lang="ko">
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html { background: transparent; } html, body { width: 1320px; height: 1031px; }
+  body { background: transparent; font-family: "Pretendard", "Apple SD Gothic Neo", sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
+  .card { position: absolute; inset: 0; overflow: hidden; border-radius: 20px; background: linear-gradient(158deg, #2a5bd0 0%, #1c3fa6 52%, #14307f 100%); }
+  .top { position: absolute; left: 60px; right: 60px; top: 46px; display: grid; grid-template-columns: 1fr 372px; column-gap: 48px; align-items: end; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; }
+  .brand img { width: 62px; height: 62px; margin: -6px; filter: drop-shadow(0 6px 10px rgb(8 20 70 / 0.45)); }
+  .brand span { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
+  h1 { font-size: 68px; line-height: 1.14; font-weight: 800; letter-spacing: -0.028em; word-break: keep-all; }
+  .side { padding-bottom: 10px; }
+  .side p { font-size: 20px; line-height: 1.55; font-weight: 500; color: #dbe6ff; word-break: keep-all; }
+  .side ul { list-style: none; padding: 0; margin-top: 18px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .side li { font-size: 15px; font-weight: 600; padding: 5px 11px; border-radius: 7px; background: rgb(255 255 255 / 0.13); color: #f1f5ff; letter-spacing: 0.01em; }
+  .window { position: absolute; left: 60px; top: 300px; width: 1200px; border-radius: 14px 14px 0 0; overflow: hidden; box-shadow: 0 34px 70px rgb(6 14 52 / 0.55), 0 6px 18px rgb(6 14 52 / 0.35); outline: 1px solid rgb(255 255 255 / 0.22); }
+  .window img { display: block; width: 1200px; }
+</style>
+<body>
+ <div class="card">
+  <div class="top">
+    <div>
+      <div class="brand"><img src="../../../desktop/build/icon.png" alt=""><span>Core.Docs</span></div>
+      <h1>한글·Word 문서를<br>AI와 함께 고칩니다</h1>
+    </div>
+    <div class="side">
+      <p>쪽 모양 그대로 열어 고치고, AI가 바꾼 곳은 눈에 보이며 언제든 되돌릴 수 있습니다.</p>
+      <ul><li>HWPX</li><li>HWP</li><li>DOCX</li><li>Windows · macOS</li></ul>
+    </div>
+  </div>
+  <div class="window"><img src="hero-shot.png" alt=""></div>
+ </div>
+</body>
+</html>
