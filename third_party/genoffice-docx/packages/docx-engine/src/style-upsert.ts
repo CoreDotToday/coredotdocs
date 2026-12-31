@@ -23,7 +23,10 @@ export interface StyleRunProps {
 
 /** Paragraph properties of a style definition; same patch semantics as StyleRunProps. */
 export interface StyleParaProps {
+  /** written to w:jc as is: beside w:bidi, Word reads left / right as start / end */
   align?: 'left' | 'center' | 'right' | 'justify' | null
+  /** w:bidi: paragraphs of the style run right to left */
+  bidi?: boolean
   spaceBeforeTwips?: number | null
   spaceAfterTwips?: number | null
   /** line spacing as a multiple (auto) */
@@ -121,47 +124,6 @@ export interface StyleUpsert {
   sourceXml?: string
   rPr?: StyleRunProps
   pPr?: StyleParaProps
-}
-
-/** half-point sizes of the built-in headings, as the blank template defines them */
-const BUILT_IN_HEADING_SIZES: Readonly<Record<number, number>> = {
-  1: 32,
-  2: 28,
-  3: 26,
-  4: 24,
-  5: 22,
-  6: 22,
-}
-
-/**
- * Word's built-in "heading N" for a document that defines none: the same
- * definition the blank template ships (bold, keep-with-next, outline level,
- * quick-style), based on the document's default paragraph style so its fonts
- * show through. The id is HeadingN — parse-styles reads that id as the level
- * even without the name, so the saved heading survives reopen.
- */
-export function builtInHeadingStyleUpsert(
-  level: number,
-  defaultParagraphStyleId: string | undefined,
-): StyleUpsert {
-  const lvl = Math.min(Math.max(Math.round(level) || 1, 1), 9)
-  return {
-    styleId: `Heading${lvl}`,
-    type: 'paragraph',
-    name: `heading ${lvl}`,
-    ...(defaultParagraphStyleId
-      ? { basedOn: defaultParagraphStyleId, next: defaultParagraphStyleId }
-      : {}),
-    quickFormat: true,
-    builtIn: true,
-    pPr: {
-      keepNext: true,
-      spaceBeforeTwips: lvl <= 2 ? 240 : 160,
-      spaceAfterTwips: 120,
-      outlineLevel: lvl,
-    },
-    rPr: { bold: true, sizeHalfPoints: BUILT_IN_HEADING_SIZES[lvl] ?? 22 },
-  }
 }
 
 /**
@@ -401,6 +363,7 @@ function patchPara(children: Children, pp: StyleParaProps): void {
     ind['w:hanging'] = v !== null && v < 0 ? num(-v) : null
   }
   if (Object.keys(ind).length > 0) children.attrs('w:ind', ind)
+  children.flag('w:bidi', pp.bidi)
   children.flag('w:keepNext', pp.keepNext)
   children.flag('w:keepLines', pp.keepLines)
   children.flag('w:pageBreakBefore', pp.pageBreakBefore)
@@ -520,6 +483,19 @@ export function dropStyleRefsXml(xml: string, styleIds: readonly string[]): stri
     '',
   )
 }
+
+/**
+ * A new styles part. Text in a package without one is laid out in Word's
+ * built-in Normal; a part that says nothing of the defaults would put all of it
+ * in Times New Roman, so this one says them.
+ */
+export const NEW_STYLES_XML =
+  '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+  '<w:docDefaults><w:rPrDefault><w:rPr>' +
+  '<w:rFonts w:ascii="Aptos" w:hAnsi="Aptos"/>' +
+  '<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault>' +
+  '<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>' +
+  '</w:docDefaults></w:styles>'
 
 export function upsertStyleXml(xml: string, up: StyleUpsert): string {
   if (up.remove) return removeStyleXml(xml, up.styleId)

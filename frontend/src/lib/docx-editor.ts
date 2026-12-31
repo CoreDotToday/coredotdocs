@@ -15,11 +15,12 @@ import { docBodyFont, docStyleCss, docThemeCss } from "@genoffice/docs-renderer/
 import { newWidthPassState, paperWidthPx } from "@genoffice/docs-renderer/pagination-sections";
 import type { SaveBlock, SectionSettings } from "@genoffice/docx-engine";
 import { saveDocxBytes, sectionsOf, visibleBlocks, type DocxModel } from "./docx-engine";
+import { KeepFloatingPictureSize, PickPictureBehindText, docxSelectedPicture, docxSetPicture } from "./docx-picture";
 import type { CharMods, FormatSource, ParaMods, ToggleKind } from "./format-source";
 import type { FormatState, StudioContext } from "./studio";
 import { buildDocxPrintHtml, embedPrintResources, screenStyleSheet } from "./docx-print";
 
-export const DOCX_ENGINE = "tiptap 3.31 + genoffice docx-engine (7df0a4b)";
+export const DOCX_ENGINE = "tiptap 3.31 + genoffice docx-engine (48483e8)";
 export type { DocxModel, CanvasGeometry };
 
 /**
@@ -37,7 +38,7 @@ const KeepUndoInEditor = Extension.create({
 /** Tiptap 확장 목록 (편집기 핵심 그대로: 문단·표·그림·각주·변경 추적·찾기·페이지 띠…) + 우리 단축키 보정. */
 export function docxExtensions() {
   setModuleLang("ko"); // 확장이 쓰는 문자열(표 라벨 등)
-  return [...editorExtensions, KeepUndoInEditor];
+  return [...editorExtensions, KeepUndoInEditor, KeepFloatingPictureSize, PickPictureBehindText];
 }
 
 /** 모델 → ProseMirror 문서 JSON. */
@@ -350,7 +351,7 @@ export function docxFormatSource(opts: { id: string; editor: Editor; model: () =
   const read = async (): Promise<StudioContext> => {
     const model = opts.model();
     const zoom = parseFloat(opts.zoomEl()?.style.zoom || "1") || 1;
-    return { format: model ? docxReadFormat(editor, model) : null, documentFonts: model ? docxFonts(model) : [], localFonts: opts.localFonts(), zoom, canUndo: editor.can().undo(), canRedo: editor.can().redo(), hasDocument: !!model };
+    return { picture: docxSelectedPicture(editor), format: model ? docxReadFormat(editor, model) : null, documentFonts: model ? docxFonts(model) : [], localFonts: opts.localFonts(), zoom, canUndo: editor.can().undo(), canRedo: editor.can().redo(), hasDocument: !!model };
   };
   return {
     id: opts.id,
@@ -363,6 +364,9 @@ export function docxFormatSource(opts: { id: string; editor: Editor; model: () =
       const el = opts.zoomEl();
       if (el) el.style.zoom = String(pct / 100);
       opts.afterZoom();
+    },
+    setPicture: async (mods) => {
+      docxSetPicture(editor, mods);
     },
     ...(opts.detectFonts ? { detectFonts: opts.detectFonts } : {}),
   };

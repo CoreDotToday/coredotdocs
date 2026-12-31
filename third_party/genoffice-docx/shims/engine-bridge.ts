@@ -1,6 +1,6 @@
 // coredotdocs shim (not from GenOffice): 엔진과 편집기 렌더러의 가져온 커밋이 다를 때 그 사이를 메운다.
 //
-// 엔진(packages/docx-engine)은 2026-12-15 커밋, 렌더러(apps/docs/src/renderer)는 2026-10-23 커밋이다 (UPSTREAM.json).
+// 엔진(packages/docx-engine)은 2026-12-31 커밋, 렌더러(apps/docs/src/renderer)는 2026-10-23 커밋이다 (UPSTREAM.json).
 // 그 사이 엔진의 문서 모델에서 "뜻이 바뀐 필드"는 타입 검사로 드러나지 않는다. 차등 검사(scripts/engine-diff.mjs)가
 // 찾아낸 것만 여기서, 렌더러가 기대하는 예전 뜻으로 되돌린다. 엔진 자체 테스트는 이 다리를 거치지 않는다.
 //
@@ -11,6 +11,9 @@
 //  3. MathType 수식: 엔진이 OLE 수식과 수식 번호 필드를 풀어 고칠 수 있는 문단으로 내놓는다. 렌더러는 그 문단을 다시 만들 때
 //     원본 OLE와 번호 필드를 실어 나르지 못해 수식이 OMML로, 번호가 고정 글자로 바뀐다 → 예전처럼 보호 블록으로 되돌려
 //     저장할 때 원본 XML이 그대로 남게 한다.
+//  4. 글이 없고 id도 없는 도형(wps:cNvPr id 없음, w:txbxContent 없음): 엔진이 이제 그런 도형에 처음 넣는 글을 "몇 번째 drawing인가"
+//     (drawingIndex)로 찾아 써넣고, 그래서 고칠 수 있는 글상자로 내놓는다. 렌더러의 저장은 글상자를 txbxIndex와 shapeId로만 찾으므로
+//     그 도형에 친 글은 저장할 때 소리 없이 빠진다 → 예전처럼 읽기 전용으로 되돌린다 (글을 넣을 수 없게 한다).
 //
 // 렌더러를 엔진과 같은 커밋으로 올리면 이 파일은 지운다.
 import type { ParsedDoc } from '../packages/docx-engine/src/index'
@@ -61,6 +64,13 @@ function bridgeFloat(node: Obj): void {
   if ((pos.xSpec === 'right' || pos.xSpec === 'outside') && pos.xTwips === 0) pos.xTwips = RIGHT_FLOAT_PLACEHOLDER_TWIPS
 }
 
+/** 렌더러의 저장이 찾지 못하는 글상자(txbxIndex도 shapeId도 없다)는 글을 넣지 못하게 한다. */
+function bridgeTextboxes(boxes: unknown[]): void {
+  for (const box of boxes) {
+    if (isObj(box) && box.txbxIndex === undefined && !box.shapeId) box.readOnly = true
+  }
+}
+
 /** 이 블록(또는 그 안의 표 칸·글상자) 어딘가에 MathType에서 푼 수식이나 수식 번호 필드가 있는가. */
 function holdsMathType(block: Obj): boolean {
   let found = false
@@ -102,6 +112,7 @@ export function bridgeParsedDoc<T extends ParsedDoc>(parsed: T): T {
   walk(parsed, (node) => {
     if ('styleBorders' in node || 'styleFill' in node) bridgeCell(node)
     if ('floatPos' in node) bridgeFloat(node)
+    if (Array.isArray(node.textboxes)) bridgeTextboxes(node.textboxes)
   })
   Object.defineProperty(model, '__cddBridged', { value: true, enumerable: false })
   return parsed

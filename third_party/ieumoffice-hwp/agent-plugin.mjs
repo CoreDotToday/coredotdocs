@@ -1930,12 +1930,18 @@ export const agentPlugin = {
     // the editor's history is one stack and anything on top of the run would be undone first
     let foreign = 0
     let own = false
+    // coredotdocs: every edit, this plugin's own included. The studio's changeSeq moves only on
+    // 'document-mutated' (typing); dragging a picture's corner, moving it, and the dialogs for
+    // objects, cells and pages tell only 'document-changed', so a host that asks changeSeq whether
+    // there is something to save never learns of them.
+    let edits = 0
     // the text is read for every request; it only changes when the document does
     let text = null
     // the places this plugin changed since the panel last cleared them, as they are now
     let marks = []
     onDocumentEdit(host, () => {
       text = null
+      edits += 1
       if (!own) {
         foreign += 1
         // an edit of the user's own moves text under the marks: they would point astray
@@ -2249,6 +2255,7 @@ export const agentPlugin = {
 
     return {
       foreignChanges: () => foreign,
+      editSeq: () => edits,
 
       /** Whether the document, written as .hwp and as .hwpx, opens as the same whole document. */
       savedCopiesAgree: guarded(() => host.read((doc) => savedCopiesAgree(doc, doc.constructor))),

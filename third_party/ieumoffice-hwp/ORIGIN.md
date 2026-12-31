@@ -35,6 +35,14 @@
 같은 문제를 우리 코드로 고친 것(코드 이식 없음): 저장 파일의 미리보기에 지운 글이 남는 것(상위 결정 0146) → `backend/app/engine/preview.py`·`frontend/src/lib/hwpx-preview.ts`,
 문서를 그대로 둔 AI 편집을 편집으로 세는 것(상위 `18d8e530e`) → `backend/app/tools/runner.py`, 보관본 복사 실패 시 읽어서 쓰기(상위 `7d3b3bebe`) → `desktop/save-file.js`.
 
+## coredotdocs가 더한 것 (2026-12-31)
+
+- `agent-plugin.mjs`·`agent-plugin.d.mts`의 메서드 `editSeq`: 플러그인이 올라간 뒤의 모든 편집을 세는 번호. 스튜디오의 `changeSeq`는
+  `document-mutated`(글 입력)만 세어, 그림 크기·자리를 끌어 바꾸거나 개체 속성·셀 속성·쪽 설정 대화상자로 고친 것(`document-changed`만 낸다)은
+  번호가 그대로였다 — 우리 편집 화면이 그 번호로 "올릴 것이 있는가"를 가려서 그런 편집은 서버에 올라가지도 저장되지도 않았다.
+  세는 방법은 이 플러그인의 `onDocumentEdit` 그대로다(같은 편집이 두 이벤트를 내면 한 번). 우리 쪽은 `frontend/src/lib/studio.ts`의 `editSeqSource`.
+- 스튜디오 패치 `cdd-picture-reflow`는 이 폴더가 아니라 `frontend/scripts/studio-format-patches.mjs`(우리 패치)에 있다.
+
 ## 경계 (설계 문서 04 §9.3-1)
 
 - 우리 코드는 이 폴더를 두 진입점으로만 쓴다: 편집기 안 플러그인 `plugins.invoke("coredotdocs-agent", method, args)`와 빌드 `node third_party/ieumoffice-hwp/build-studio.mjs`.

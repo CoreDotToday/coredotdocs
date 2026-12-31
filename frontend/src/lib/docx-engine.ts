@@ -4,7 +4,7 @@
 // 모델: parseDocx → Block[] (각 블록의 docxIndex = 원본 word/document.xml에서 w:body 맨 위 요소의 번호). 서버의 블록 목록(/blocks)은
 // 같은 셈법의 `index`(와 콘텐츠 컨트롤 안 문단 번호 `sub`)를 주므로 둘을 맞출 수 있다. 저장은 paragraph-patch: 안 바뀐 블록은
 // 원본 XML을 그대로 잇고(`kind: "original"`) 바뀐 블록만 다시 만든다(`kind: "generated"`) — 서버 엔진(docx_fidelity)과 같은 원칙.
-import { parseDocx, readSections, saveDocx, type Block, type GeneratedBlock, type ParsedDoc, type ParseExtras, type SaveBlock, type SaveOptions, type SectionInfo } from "@genoffice/docx-engine";
+import { anchorWrapOf, applyImageWrap, parseDocx, readSections, saveDocx, type Block, type GeneratedBlock, type ImageWrap, type ParsedDoc, type ParseExtras, type SaveBlock, type SaveOptions, type SectionInfo } from "@genoffice/docx-engine";
 
 export type DocxModel = ParsedDoc & { extras: ParseExtras };
 export type { Block as DocxBlock, GeneratedBlock as DocxGeneratedBlock, SaveBlock as DocxSaveBlock, SectionInfo as DocxSection };
@@ -91,4 +91,20 @@ export function editorIndexOf(model: DocxModel, serverIndex: number): number | n
     if (ordinal === serverIndex) return i;
   }
   return null;
+}
+
+/** 떠 있는 그림의 배치 종류 (엔진의 낱말 그대로). 줄 안(글자처럼)은 null. */
+export type DrawingWrap = ImageWrap;
+
+/** 그림 drawing XML이 읽히는 배치: 줄 안(wp:inline)이면 null. 읽을 때와 쓸 때 같은 판정을 쓴다. */
+export function drawingWrapOf(drawingXml: string): DrawingWrap | null {
+  return anchorWrapOf(drawingXml) ?? null;
+}
+
+/**
+ * 그림 drawing XML의 배치를 바꾼다: null이면 줄 안(wp:inline), 아니면 그 배치의 wp:anchor. 크기·그림 자체(pic)는 그대로 둔다.
+ * `at`을 주면 그 자리(문단 위에서, 단 왼쪽에서 잰 EMU)에 놓고, 없으면 배치가 정하는 쪽(왼쪽·오른쪽·가운데)의 문단 머리에 놓는다.
+ */
+export function withDrawingWrap(drawingXml: string, wrap: DrawingWrap | null, at?: { xEmu: number; yEmu: number }): string {
+  return applyImageWrap(drawingXml, wrap, at ? { x: at.xEmu, y: at.yEmu, relH: "column", relV: "paragraph" } : undefined);
 }

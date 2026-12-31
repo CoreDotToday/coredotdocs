@@ -459,6 +459,13 @@ export type AgentUndoResult =
 export interface AgentPluginSurface {
   foreignChanges(): number
   /**
+   * coredotdocs: a number that moves with every edit of the document since the plugin was loaded,
+   * whoever made it and by whichever event the studio told of it ('document-mutated' or
+   * 'document-changed'). The studio's own changeSeq counts only the former, so it stays where it
+   * was when a picture is resized or moved or an object's properties are set.
+   */
+  editSeq(): number
+  /**
    * Whether the document, written as .hwp and as .hwpx and each opened again, is the same whole
    * document (same pages, the open document's sections and text). Asked when the page count of
    * the .hwp read back differs from the pages on the screen: the engine lays out a document being

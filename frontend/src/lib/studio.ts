@@ -68,7 +68,7 @@ export type FormatState = {
   pending?: boolean;
 };
 
-export type StudioContext = { format: FormatState | null; documentFonts: string[]; localFonts: string[]; zoom: number; canUndo: boolean; canRedo: boolean; hasDocument: boolean };
+export type StudioContext = { format: FormatState | null; documentFonts: string[]; localFonts: string[]; zoom: number; canUndo: boolean; canRedo: boolean; hasDocument: boolean; /** 고른 그림 (Word 편집기만 준다) */ picture?: import("./format-source").PictureState | null };
 
 /** 명령 문맥 한 번 읽기 (postMessage 왕복 하나; 문서 해시 없음). */
 export async function readStudioContext(studio: RhwpEditor): Promise<StudioContext> {
@@ -159,6 +159,29 @@ export async function studioChangeSeq(studio: Pick<RhwpEditor, "getSelectionCont
   } catch {
     return (await studio.getDocumentState()).changeSeq;
   }
+}
+
+/**
+ * "올린 뒤로 문서가 바뀌었는가"를 가르는 번호를 주는 함수를 만든다.
+ * 스튜디오의 changeSeq는 글 입력('document-mutated')만 센다. 그림 모서리를 끌어 크기를 바꾸거나 그림을 옮기는 것, 개체 속성·셀 속성·
+ * 쪽 설정 대화상자의 "설정"은 'document-changed'만 내서 그 번호가 그대로다 — 그 번호만 보면 그런 편집은 올라가지도 저장되지도 않는다.
+ * 편집기 안 플러그인의 editSeq는 두 이벤트를 모두 센다(같은 편집이 둘 다 내면 한 번). 플러그인이 없는 빌드(공개 미러)이거나 옛 플러그인이면
+ * 처음 실패한 뒤로는 changeSeq로 물러선다 — 두 번호는 자릿수가 달라 섞어 쓰지 않는다.
+ */
+export function editSeqSource(bridge: { editSeq(): Promise<number> } | null): (studio: Pick<RhwpEditor, "getSelectionContext" | "getDocumentState">) => Promise<number> {
+  let plugin = bridge !== null;
+  return async (studio) => {
+    if (plugin && bridge) {
+      try {
+        const seq = await bridge.editSeq();
+        if (typeof seq === "number") return seq;
+      } catch {
+        /* 플러그인 없음·옛 플러그인 */
+      }
+      plugin = false;
+    }
+    return studioChangeSeq(studio);
+  };
 }
 
 /** 스튜디오 문맥에서 "저장 안 된 변경이 있는가"를 싸게 읽는다. getDocumentState()는 문서 전체 해시라 큰 문서에서 1초쯤 걸린다. */

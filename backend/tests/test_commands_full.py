@@ -167,13 +167,36 @@ def test_insert_content_with_markdown_table_and_pagebreak(sample_hwpx):
 # ── 그림 ────────────────────────────────────────────────────────────────
 
 
+def test_picture_written_under_contents_by_older_versions_is_moved_to_package_root(sample_hwpx):
+    # 1.1.0까지는 그림을 Contents/BinData/에 썼다(목록은 BinData/…). 그런 파일을 열면 제자리로 옮긴다.
+    doc = load(sample_hwpx)
+    commands.insert_image(doc, png(16, 8), after=3, width_mm=50)
+    good = doc.to_bytes()
+    old = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(good)) as src, zipfile.ZipFile(old, "w") as dst:
+        for info in src.infolist():
+            name = "Contents/" + info.filename if info.filename.startswith("BinData/") else info.filename
+            dst.writestr(name, src.read(info.filename), compress_type=info.compress_type)
+    repaired = load(old.getvalue()).to_bytes()
+    with zipfile.ZipFile(io.BytesIO(repaired)) as zf:
+        names = zf.namelist()
+        assert "BinData/image1.png" in names and "Contents/BinData/image1.png" not in names
+        assert zf.read("BinData/image1.png") == png(16, 8)
+    # 다음 그림은 이름이 겹치지 않는다
+    again = load(repaired)
+    commands.insert_image(again, png(8, 8), after=3, width_mm=20)
+    with zipfile.ZipFile(io.BytesIO(again.to_bytes())) as zf:
+        assert {"BinData/image1.png", "BinData/image2.png"} <= set(zf.namelist())
+
+
 def test_insert_image_adds_bindata_and_manifest(sample_hwpx):
     doc = load(sample_hwpx)
     r = commands.insert_image(doc, png(16, 8), after=3, width_mm=50)
     assert "16×8px" in r.text
     out = doc.to_bytes()
     with zipfile.ZipFile(io.BytesIO(out)) as zf:
-        assert "Contents/BinData/image1.png" in zf.namelist()
+        # 목록의 href는 패키지 뿌리 기준이다 — 파일도 그 자리에 있어야 한글과 편집기가 그림을 찾는다
+        assert "BinData/image1.png" in zf.namelist() and "Contents/BinData/image1.png" not in zf.namelist()
         hpf = zf.read("Contents/content.hpf").decode()
         assert 'href="BinData/image1.png"' in hpf and 'media-type="image/png"' in hpf
     again = load(out)

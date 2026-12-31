@@ -18,16 +18,13 @@ import type { EditorEvent } from "@/lib/format";
 import { startLiveSession, type LiveHandle } from "@/lib/live";
 import { useShell } from "@/lib/shell";
 import { preserveConflictCopy, recoveryNotice } from "@/lib/conflict-recovery";
-import { ACTIVITY_EVENTS, STUDIO_ENGINE, detectLocalFonts, documentFiles, mountStudio, studioChangeSeq, toArrayBuffer, type RhwpEditor } from "@/lib/studio";
+import { ACTIVITY_EVENTS, STUDIO_ENGINE, detectLocalFonts, documentFiles, editSeqSource, mountStudio, studioChangeSeq, toArrayBuffer, type RhwpEditor } from "@/lib/studio";
 import type { Tab } from "@/lib/tabs";
 
 export type EditorStatus = { revision?: number; pages?: number; error?: string; loading?: boolean; live?: boolean };
 
 const SLOW_POLL_MS = 4000; // 입력 이벤트를 놓쳤을 때를 위한 느린 확인
 const SETTLE_MS = 900; // 마지막 입력 뒤 이만큼 조용하면 올린다
-
-/** 값싼 변경 번호 (표 칸 안 캐럿에서 엔진이 던지면 문서 상태로 물러선다: studioChangeSeq). */
-const changeSeqOf = studioChangeSeq;
 
 export function HwpxEditor({ tab, active, lastEvent, liveRequestRef, onStatus }: { tab: Tab; active: boolean; lastEvent: EditorEvent | null; liveRequestRef?: MutableRefObject<((e: EditorEvent) => void) | null>; onStatus: (s: EditorStatus) => void }) {
   const shell = useShell();
@@ -47,6 +44,9 @@ export function HwpxEditor({ tab, active, lastEvent, liveRequestRef, onStatus }:
   const liveBusy = useRef(false); // 라이브 요청을 실행·전송하는 동안: 느린 폴링이 AI 내용을 사용자 리비전으로 올리지 않는다
   const reloadFrom = useRef<(seq: number, place?: EditorEvent["place"]) => () => void>(() => () => {});
   const [ready, setReady] = useState(false);
+  /** "올린 뒤로 바뀌었는가"를 가르는 번호. 플러그인의 editSeq(그림·대화상자 편집까지 센다), 없으면 스튜디오의 changeSeq (editSeqSource) */
+  const editSeq = useRef<(studio: RhwpEditor) => Promise<number>>(studioChangeSeq);
+  const changeSeqOf = (studio: RhwpEditor) => editSeq.current(studio);
   const statusRef = useRef(onStatus);
   useEffect(() => {
     statusRef.current = onStatus;
@@ -134,10 +134,13 @@ export function HwpxEditor({ tab, active, lastEvent, liveRequestRef, onStatus }:
         const [bytes, doc] = await Promise.all([api.downloadBytes(tab.id), api.getDocument(tab.id)]);
         const result = await studio.loadFile(toArrayBuffer(bytes), tab.filename, { skipUnsavedGuard: true, suppressDialogs: true });
         knownSeq.current = doc.revision_seq;
-        uploadedSeq.current = await changeSeqOf(studio);
-        cleanups.push(installFrameHooks(studio, noteActivity, shellRef));
         const bridge = createAgentBridge(studio); // 스튜디오마다 하나 (플러그인을 두 번 올리지 않는다)
         bridgeRef.current = bridge;
+        // 편집 번호는 플러그인이 올라간 뒤의 편집부터 센다: 사람이 손대기 전에 여기서 올린다
+        editSeq.current = editSeqSource(bridge);
+        uploadedSeq.current = await changeSeqOf(studio);
+        if (!alive) return;
+        cleanups.push(installFrameHooks(studio, noteActivity, shellRef));
         shellRef.current.registerStudio(tab.id, { studio, flush, bridge });
         setReady(true);
         statusRef.current({ revision: doc.revision_seq, pages: result.pageCount, loading: false });
@@ -182,6 +185,7 @@ export function HwpxEditor({ tab, active, lastEvent, liveRequestRef, onStatus }:
       },
       onNotice: (m) => shellRef.current.notify(m),
       knownSeq: () => knownSeq.current,
+      changeSeq: (s) => changeSeqOf(s),
       onBusy: (b) => {
         liveBusy.current = b;
       },

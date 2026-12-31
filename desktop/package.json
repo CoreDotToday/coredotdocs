@@ -20,7 +20,7 @@
     "dist:linux": "electron-builder --linux"
   },
   "devDependencies": {
-    "electron": "45.0.0",
+    "electron": "45.8.3",
     "electron-builder": "26.18.0"
   },
   "build": {

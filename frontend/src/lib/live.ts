@@ -220,6 +220,8 @@ export type LiveOptions = {
   onGone?: () => void;
   /** 편집기가 아는 서버 리비전: 그보다 오래된 머리를 보고 만든 요청은 거절한다(서버가 최신 위에서 실행) */
   knownSeq?: () => number;
+  /** onApplied에 넘길 변경 번호를 읽는 법. 편집기가 "올린 뒤로 바뀌었는가"를 가르는 번호와 같아야 한다 (기본: 스튜디오의 changeSeq) */
+  changeSeq?: (studio: RhwpEditor) => Promise<number>;
   /** 실행 시작(비우기 뒤)부터 결과 전송이 끝날 때까지 참: 그 사이 느린 폴링이 AI 내용을 사용자 리비전으로 올리지 않는다 */
   onBusy?: (busy: boolean) => void;
 };
@@ -323,7 +325,7 @@ export function startLiveSession(opts: LiveOptions): LiveHandle {
         opts.onBusy?.(true);
         result = await executeLive(request, opts.bridge);
         if (result.ok) {
-          seq = await studioChangeSeq(opts.studio); // 내보내기 전의 번호: 그 뒤 타이핑은 다음 올리기가 가져간다
+          seq = await (opts.changeSeq ?? studioChangeSeq)(opts.studio); // 내보내기 전의 번호: 그 뒤 타이핑은 다음 올리기가 가져간다
           bytes = await opts.studio.exportHwpx();
           result.foreign = await opts.bridge.foreignChanges(); // 서버가 되돌리라고 할 때의 기준
         }
