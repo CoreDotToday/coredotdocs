@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { parseChartPart, type ChartModel } from '@genoffice/pptx-engine/chart-part'
 import { chartWorkbookParts, colLetter } from '@genoffice/pptx-engine/chart-workbook'
 import type {
   ChartAxis,
@@ -49,6 +50,40 @@ const MAX_CHART_CACHE_POINTS = 1_048_576
  * thousands of c:ser multiplied the point budget out to billions of slots.
  */
 const MAX_CHART_SERIES = 256
+
+const sameValue = (a: number | null | undefined, b: number | null | undefined) =>
+  a == null || b == null
+    ? a == null && b == null
+    : Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b))
+
+/**
+ * A 3-D chart as the stage it is drawn on, when the stage reader holds the same data in
+ * the same order as the display model (it sorts a date axis, the display keeps the sheet
+ * order: such a chart keeps the flat drawing). A part the stage reader cannot take is no
+ * reason to fail the document.
+ */
+export function chartStageOf(
+  xml: string,
+  themeXml: string | undefined,
+  hasStylePart: boolean,
+  display: Pick<ChartDisplay, 'categories' | 'series'>,
+): ChartModel | undefined {
+  if (!/<c:(?:bar|line|area|pie)3DChart\b/.test(xml)) return undefined
+  try {
+    const model = parseChartPart(xml, themeXml, hasStylePart)
+    if (!model?.pseudo3D || model.series.length !== display.series.length) return undefined
+    if (model.categories.length !== display.categories.length) return undefined
+    const aligned = model.series.every((ser, i) => {
+      const values = display.series[i]!.values
+      return (
+        ser.values.length === values.length && ser.values.every((v, j) => sameValue(v, values[j]))
+      )
+    })
+    return aligned ? model : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Read the display model of a chart part (word/charts/chartN.xml). Only the
@@ -182,9 +217,7 @@ export function parseChartPartXml(
 
   const palette = chartPalette(chartStyleVal(space), theme)
   const titleFontPt = textProps(findChild(chart, 'c:title')).fontPt
-  let title = chartTitle(chart)
-  // Office names a single-series chart's auto title after the series
-  if (title === 'Chart Title' && series.length === 1 && series[0].name) title = series[0].name
+  const title = chartTitle(chart, series)
   return {
     partPath,
     kind,
@@ -753,19 +786,20 @@ function seriesName(ser: XNode): string | undefined {
   return cached[0] ?? undefined
 }
 
-function chartTitle(chart: XNode): string | undefined {
+function chartTitle(chart: XNode, series: ChartSeries[]): string | undefined {
   const title = findChild(chart, 'c:title')
   if (!title) return undefined
   // strRef titles carry the cached text in c:strCache c:v, not a:t
   const joined = richText(title)
   if (joined) return joined
-  // text-less c:title = auto title; Word renders the "Chart Title" placeholder
-  // unless the auto title was explicitly deleted (CT_Boolean: a val-less
-  // element and val="true" both mean true)
+  // text-less c:title = auto title; Word names it after the only series, else
+  // renders the "Chart Title" placeholder, unless the auto title was explicitly
+  // deleted (CT_Boolean: a val-less element and val="true" both mean true)
   const del = findChild(chart, 'c:autoTitleDeleted')
   const delVal = del ? attrsOf(del)['val'] : undefined
   const deleted = del !== undefined && (delVal === undefined || delVal === '1' || delVal === 'true')
-  return deleted ? undefined : 'Chart Title'
+  if (deleted) return undefined
+  return (series.length === 1 && series[0].name) || 'Chart Title'
 }
 
 function strCacheXml(values: string[], f: string): string {

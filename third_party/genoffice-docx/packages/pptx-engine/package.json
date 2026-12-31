@@ -11,6 +11,7 @@
     "./table-grid": "./src/table-grid.ts",
     "./identity": "./src/identity.ts",
     "./chart-workbook": "./src/chart-workbook.ts",
+    "./chart-part": "./src/chart-part.ts",
     "./chartex-build": "./src/chartex-build.ts",
     "./dgm-hier": "./src/dgm-hier.ts",
     "./dgm-parts": "./src/dgm-parts.ts",
@@ -20,7 +21,8 @@
     "./anim-presets": "./src/anim-presets.ts",
     "./anim-behaviors": "./src/anim-behaviors.ts",
     "./background-promote": "./src/background-promote.ts",
-    "./chart-subkind": "./src/chart-subkind.ts"
+    "./chart-subkind": "./src/chart-subkind.ts",
+    "./narration-text": "./src/narration-text.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

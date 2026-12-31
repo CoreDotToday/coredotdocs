@@ -7,7 +7,7 @@
  * rtl chain. The raw tri-state readers (extractParaFormat, styleDisplayOf)
  * stay where they are; this module only composes them.
  */
-import { attrsOf, findChild, nameOf, xmlParser, type XNode } from './xml-utils'
+import { attrsOf, escapeXmlAttr, findChild, nameOf, xmlParser, type XNode } from './xml-utils'
 import { autoColorOf, colorFrom, lineTwipsOf, onOffOf, stripHash } from './parse-xml-text'
 import {
   JC_ALIGN,
@@ -118,6 +118,9 @@ export interface EffectivePPr {
 export interface EffectiveRPr {
   styleId?: string
   cs: boolean
+  /** w:rtl through the chain (direct, character style, paragraph style, docDefaults);
+   *  w:cs sets `cs` without it */
+  rtl: boolean
   bold: boolean
   italic: boolean
   sizeHalfPoints: number
@@ -786,13 +789,12 @@ export function resolveRunProps(
   // the mark of a bidi paragraph reads the Cs twins even with its own w:rtl off
   // (Word probe 2026-11-03: sz 36 / rtl=0 marks under szCs 22 lay 11pt lines);
   // w:cs marks the run complex-script outright (a Thai title with w:cs + w:bCs is bold)
-  const cs =
-    (mark && para.bidi) ||
-    (rPr ? onOffOf(rPr, 'w:cs') : undefined) === true ||
+  const rtl =
     ((rPr ? onOffOf(rPr, 'w:rtl') : undefined) ??
       charStyle?.display?.rtl ??
       paraStyle?.display?.rtl ??
       ctx.docDefaults?.rtl) === true
+  const cs = (mark && para.bidi) || (rPr ? onOffOf(rPr, 'w:cs') : undefined) === true || rtl
 
   const source: Record<string, PropSource> = {}
   const acc: RLayer = {
@@ -862,6 +864,7 @@ export function resolveRunProps(
   return {
     ...(rStyleId ? { styleId: rStyleId } : {}),
     cs,
+    rtl,
     bold: acc.bold!,
     italic: acc.italic!,
     sizeHalfPoints: acc.sizeHalfPoints!,
@@ -925,10 +928,8 @@ export function directParaFormat(
 > {
   const direct = (k: string) => eff.source[k] === 'direct'
   const f: ReturnType<typeof directParaFormat> = {}
-  if (eff.bidi) {
-    if (direct('bidi')) f.bidi = true
-    else f.bidiInherited = true
-  }
+  if (direct('bidi')) f.bidi = eff.bidi
+  else if (eff.bidi) f.bidiInherited = true
   if (direct('align') && eff.align) f.align = eff.align
   if (direct('line')) Object.assign(f, effectiveLineFormat(eff.spacing.line))
   if (direct('spaceBeforeAuto')) f.spaceBeforeAuto = eff.spacing.beforeAuto
@@ -1036,6 +1037,23 @@ export function shadowCompare(
     if (JSON.stringify(o) !== JSON.stringify(e)) out.push({ key, old: o, eff: e })
   }
   return out
+}
+
+/** the spacing a paragraph that states none takes from its style chain and the document
+ *  defaults, as a header/footer paragraph read from its part carries it (0 is not stored) */
+export function unstatedParaSpacing(
+  styleId: string | null | undefined,
+  ctx: ResolveCtx,
+): Pick<ParaFormat, 'spaceBefore' | 'spaceAfter'> {
+  const pPr = styleId ? `<w:pPr><w:pStyle w:val="${escapeXmlAttr(styleId)}"/></w:pPr>` : ''
+  const { spaceBefore, spaceAfter } = effectiveParaFormat(
+    resolveParagraphPropsXml(pPr, ctx),
+    ctx.compat,
+  )
+  return {
+    ...(spaceBefore ? { spaceBefore } : {}),
+    ...(spaceAfter ? { spaceAfter } : {}),
+  }
 }
 
 /** ResolveCtx over a parsed document (tests, tools, renderer-side consumers) */

@@ -1,4 +1,5 @@
 import { sdtCheckboxGlyphs, sdtCheckboxIsChecked, syncSdtCheckbox } from './checkbox-control'
+import { REFLECTION_END_ALPHA } from './parse-drawing-geometry'
 import { setDrawingRelSize, setVmlRelSize, type RelSize } from './relative-size'
 import type {
   CellMargins,
@@ -22,9 +23,14 @@ import type {
   TabStop,
   TableCell,
   TableModel,
+  TablePreferredWidth,
+  AnchorWrapDistances,
 } from './types'
 import { CHAPTER_SEPARATORS, COMBINE_BRACKETS } from './types'
+import { noteTurnRoom, turnRoomEmu, turnedExtentOf } from './picture-turn'
 import { escapeXmlAttr, escapeXmlText } from './xml-utils'
+import { anchorWrapOf } from './anchor-wrap'
+import { setPictureHyperlink, type PictureHyperlink } from './picture-hyperlink'
 import {
   injectIntoParagraph,
   paragraphPermMarkers,
@@ -77,6 +83,11 @@ export interface ImagePatch {
    */
   posOffsetX?: number
   posOffsetY?: number
+  /** posOffsetX counts from the text area's left edge though the anchor names a side-margin strip */
+  posXFromMargin?: boolean
+  /** relativeFrom of an axis placed by an offset; undefined keeps */
+  relH?: 'page' | 'margin' | 'column'
+  relV?: 'page' | 'margin' | 'paragraph'
   /** rotation in degrees clockwise; 0 removes the rot attribute; undefined keeps */
   rotDeg?: number
   /** mirror flips; false removes the attribute; undefined keeps */
@@ -84,6 +95,8 @@ export interface ImagePatch {
   flipV?: boolean
   /** alternative text (wp:docPr descr); '' removes it; undefined keeps */
   altText?: string
+  /** where the picture leads when followed; null takes the link off; undefined keeps */
+  hyperlink?: PictureHyperlink | null
   /** source crop (a:srcRect) as fractions of the picture; the bytes stay; undefined keeps */
   crop?: { l: number; t: number; r: number; b: number }
 }
@@ -122,6 +135,7 @@ export function setDrawingAltText(xml: string, alt: string): string {
 export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
   let out = xml
   if (patch.altText !== undefined) out = setDrawingAltText(out, patch.altText)
+  if (patch.hyperlink !== undefined) out = setPictureHyperlink(out, patch.hyperlink)
   if (patch.crop) out = setPictureCrop(out, patch.crop)
   if (patch.rotDeg !== undefined || patch.flipH !== undefined || patch.flipV !== undefined) {
     // rotation/flip live on the pic's own xfrm, not an anchored textbox sibling's
@@ -154,31 +168,12 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
       out = out.replace(/<a:ext[^>]*\/>/, resize)
     }
   }
-  // Word lays the drawing out against the unrotated wp:extent plus
-  // wp:effectExtent: a 90°/270° turn of a non-square picture needs the extra
-  // bounding-box space recorded there or Word crops / misplaces it. Recompute
-  // only when rotation changes, or the size changes while a rotation is in
-  // effect — flips leave the bounding box alone, and untouched drawings keep
-  // their original effectExtent (possibly Word-authored shadow/glow padding).
-  {
-    const rotM = /<pic:spPr[^>]*>[\s\S]*?<a:xfrm[^>]*?\brot="(-?\d+)"/.exec(out)
-    const extM = /<wp:extent[^>]*?\bcx="(\d+)"[^>]*?\bcy="(\d+)"/.exec(out)
-    const touchRot = patch.rotDeg !== undefined
-    const touchSize = !!(patch.widthPx && patch.heightPx)
-    if (extM && (touchRot || (touchSize && rotM))) {
-      const rad = (((rotM ? Number(rotM[1]) : 0) / 60000) * Math.PI) / 180
-      const cx = Number(extM[1])
-      const cy = Number(extM[2])
-      const bw = Math.abs(cx * Math.cos(rad)) + Math.abs(cy * Math.sin(rad))
-      const bh = Math.abs(cx * Math.sin(rad)) + Math.abs(cy * Math.cos(rad))
-      const dx = Math.max(0, Math.round((bw - cx) / 2))
-      const dy = Math.max(0, Math.round((bh - cy) / 2))
-      const ee = `<wp:effectExtent l="${dx}" t="${dy}" r="${dx}" b="${dy}"/>`
-      if (/<wp:effectExtent\b[^>]*\/>/.test(out))
-        out = out.replace(/<wp:effectExtent\b[^>]*\/>/, ee)
-      else out = out.replace(/(<wp:extent\b[^>]*\/?>)/, `$1${ee}`)
-    }
-  }
+  // untouched drawings, and ones only flipped, keep their wp:effectExtent
+  if (
+    patch.rotDeg !== undefined ||
+    (patch.widthPx && patch.heightPx && turnedExtentOf(out)?.rotDeg)
+  )
+    out = noteTurnRoom(xml, out)
   if (patch.align !== undefined) {
     out = out.replace(/<w:jc w:val="[^"]*"\/>/, '')
     out = out.replace(/<w:pPr\s*\/>/, '<w:pPr></w:pPr>')
@@ -217,11 +212,114 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
   }
   setOffset('H', patch.posOffsetX)
   setOffset('V', patch.posOffsetY)
+  if (patch.posXFromMargin && patch.posOffsetX !== undefined && Number.isFinite(patch.posOffsetX))
+    out = out.replace(
+      /(<wp:positionH\b[^>]*\brelativeFrom=")(?:leftMargin|rightMargin)(")/,
+      '$1margin$2',
+    )
+  const setFrame = (axis: 'H' | 'V', frame: string | undefined): void => {
+    if (!frame) return
+    out = out.replace(
+      new RegExp(
+        `(<wp:position${axis}\\b[^>]*\\brelativeFrom\\s*=\\s*)(?:"[^"]*"|'[^']*')([^>]*>\\s*<wp:posOffset>)`,
+      ),
+      `$1"${frame}"$2`,
+    )
+  }
+  setFrame('H', patch.relH)
+  setFrame('V', patch.relV)
   return out
 }
 
 const WRAP_ELEMENT_RE =
   /<wp:wrapNone\s*\/>|<wp:wrapSquare[^>]*\/>|<wp:wrapTight[^>]*\/>|<wp:wrapThrough[^>]*\/>|<wp:wrapTopAndBottom\s*\/>|<wp:wrapSquare[\s\S]*?<\/wp:wrapSquare>|<wp:wrapTight[\s\S]*?<\/wp:wrapTight>|<wp:wrapThrough[\s\S]*?<\/wp:wrapThrough>|<wp:wrapTopAndBottom[\s\S]*?<\/wp:wrapTopAndBottom>/g
+
+/** the outline Word gives a rectangular picture, in 21600ths of its extent */
+const RECT_WRAP_POLYGON =
+  '<wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/>' +
+  '<wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon>'
+
+/** Word rejects tight / through without a wp:wrapPolygon: the drawing's own of that kind is kept, else its rectangle. */
+function wrapElementOf(wrap: ImageWrap, existing: string | undefined): string {
+  if (wrap === 'front' || wrap === 'behind') return '<wp:wrapNone/>'
+  if (wrap === 'topBottom') return '<wp:wrapTopAndBottom/>'
+  const outlined = wrap.startsWith('tight-')
+    ? 'wp:wrapTight'
+    : wrap.startsWith('through-')
+      ? 'wp:wrapThrough'
+      : null
+  if (!outlined) return '<wp:wrapSquare wrapText="bothSides"/>'
+  // tight and through share one outline
+  if (
+    existing &&
+    /^<wp:wrap(?:Tight|Through)\b/.test(existing) &&
+    existing.includes('<wp:wrapPolygon')
+  )
+    return existing
+      .replace(/^<wp:wrap(?:Tight|Through)\b/, `<${outlined}`)
+      .replace(/<\/wp:wrap(?:Tight|Through)>$/, `</${outlined}>`)
+  return `<${outlined} wrapText="bothSides">${RECT_WRAP_POLYGON}</${outlined}>`
+}
+
+export function anchorFramesOf(xml: string): { h?: string; v?: string } {
+  const frame = (axis: 'H' | 'V') =>
+    new RegExp(`<wp:position${axis}\\b[^>]*\\brelativeFrom\\s*=\\s*["']([^"']+)["']`).exec(xml)?.[1]
+  return /<wp:anchor[\s>]/.test(xml) ? { h: frame('H'), v: frame('V') } : {}
+}
+
+const SIDE_WRAP_TAG = /<wp:wrap(?:Square|Tight|Through)\b[^>]*>/
+
+const wrapSideOf = (wrap: ImageWrap | undefined): 'left' | 'right' | undefined =>
+  /-(left|right)$/.exec(wrap ?? '')?.[1] as 'left' | 'right' | undefined
+
+const alignedTo = (xml: string, side: 'left' | 'right'): string =>
+  xml.replace(/<wp:positionH\b[^>]*>[\s\S]*?<\/wp:positionH>/, (el) =>
+    el.replace(/<wp:align>(?:left|right)</, `<wp:align>${side}<`),
+  )
+
+/**
+ * A square / tight / through anchor made to read on the side of `wrap`: on a
+ * `flip` one aligned left or right moves across; otherwise it stays where it
+ * is and the wrap names the side its text is on (wrapText).
+ */
+function withWrapSide(xml: string, wrap: ImageWrap, flip: boolean, block = false): string {
+  const side = wrapSideOf(wrap)
+  if (!side || anchorWrapOf(xml, block) === wrap) return xml
+  let out = flip ? alignedTo(xml, side) : xml
+  if (anchorWrapOf(out, block) === wrap) return out
+  const wrapText = side === 'right' ? 'left' : 'right'
+  out = out.replace(SIDE_WRAP_TAG, (tag) =>
+    /\bwrapText\s*=/.test(tag)
+      ? tag.replace(/\bwrapText\s*=\s*(?:"[^"]*"|'[^']*')/, `wrapText="${wrapText}"`)
+      : tag.replace(/^<wp:wrap(Square|Tight|Through)/, `<wp:wrap$1 wrapText="${wrapText}"`),
+  )
+  // a right alignment reads as the right side whatever the wrap says
+  return anchorWrapOf(out, block) === wrap ? out : alignedTo(out, side)
+}
+
+/** Distance from text of the first wp:anchor; a side left out or already at its value keeps its bytes. */
+export function setAnchorWrapDistances(xml: string, dist: AnchorWrapDistances): string {
+  const sides: Array<[string, number | null | undefined]> = [
+    ['distT', dist.topEmu],
+    ['distB', dist.bottomEmu],
+    ['distL', dist.leftEmu],
+    ['distR', dist.rightEmu],
+  ]
+  return xml.replace(/<wp:anchor\b[^>]*>/, (tag) => {
+    let out = tag
+    for (const [name, value] of sides) {
+      if (value == null || !Number.isFinite(value)) continue
+      const emu = Math.max(0, Math.round(value))
+      const attr = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`)
+      const now = attr.exec(out)
+      if (now && Number(now[1] ?? now[2]) === emu) continue
+      out = now
+        ? out.replace(attr, `${name}="${emu}"`)
+        : out.replace(/^<wp:anchor/, `<wp:anchor ${name}="${emu}"`)
+    }
+    return out
+  })
+}
 
 /**
  * Re-encode ONLY the stacking rank of an existing wp:anchor as Word's
@@ -273,13 +371,6 @@ export function applyImageWrap(
   }
 
   const behind = wrap === 'behind' ? '1' : '0'
-  const isSide =
-    wrap === 'square-left' ||
-    wrap === 'square-right' ||
-    wrap === 'tight-left' ||
-    wrap === 'tight-right' ||
-    wrap === 'through-left' ||
-    wrap === 'through-right'
   let position: string
   if (posOffset !== undefined) {
     const relH = posOffset.relH ?? posOffset.relativeTo ?? 'column'
@@ -300,31 +391,31 @@ export function applyImageWrap(
       `<wp:positionH relativeFrom="column"><wp:align>${hAlign}</wp:align></wp:positionH>` +
       '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
   }
-  const keepKind = wrap.startsWith('tight-')
-    ? 'wp:wrapTight'
-    : wrap.startsWith('through-')
-      ? 'wp:wrapThrough'
-      : null
-  const wrapElement =
-    keepKind && existingWrap?.startsWith(`<${keepKind}`)
-      ? existingWrap
-      : isSide
-        ? '<wp:wrapSquare wrapText="bothSides"/>'
-        : wrap === 'topBottom'
-          ? '<wp:wrapTopAndBottom/>'
-          : '<wp:wrapNone/>'
+  // the picture is placed afresh, so a kept outline must not go on naming a side
+  const wrapElement = wrapElementOf(wrap, existingWrap).replace(
+    /^(<wp:wrap\w+\b[^>]*?\bwrapText\s*=\s*)(?:"[^"]*"|'[^']*')/,
+    '$1"bothSides"',
+  )
   const anchorOpen =
     `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0"` +
     ` relativeHeight="${251658240 + (zOrder ?? 0)}" behindDoc="${behind}" locked="0" layoutInCell="1" allowOverlap="1">`
   if (hasAnchor) {
-    out = out.replace(/<wp:anchor[^>]*>/, anchorOpen)
+    // what the anchor says beyond its wrap and place is the file's to keep
+    out = out.replace(/<wp:anchor[^>]*>/, (was) =>
+      anchorOpen.replace(
+        /\b(distT|distB|distL|distR|locked|layoutInCell|allowOverlap)="[^"]*"/g,
+        (attr, name: string) => new RegExp(`\\b${name}\\s*=\\s*"[^"]*"`).exec(was)?.[0] ?? attr,
+      ),
+    )
   } else {
     out = out.replace(/<wp:inline[^>]*>/, anchorOpen).replace(/<\/wp:inline>/, '</wp:anchor>')
   }
   out = out.replace(/(<wp:anchor[^>]*>)/, `$1${position}`)
   // wrap element sits between extent/effectExtent and docPr in CT_Anchor order
-  if (/<wp:docPr/.test(out)) return out.replace(/<wp:docPr/, `${wrapElement}<wp:docPr`)
-  return out.replace(/<a:graphic[\s>]/, (m) => `${wrapElement}${m}`)
+  out = /<wp:docPr/.test(out)
+    ? out.replace(/<wp:docPr/, `${wrapElement}<wp:docPr`)
+    : out.replace(/<a:graphic[\s>]/, (m) => `${wrapElement}${m}`)
+  return withWrapSide(out, wrap, false)
 }
 
 /** The box drawings (wps shapes/textboxes) in a paragraph, in document order — same walk patchShapeStyles uses. */
@@ -470,24 +561,19 @@ export function applyShapeWrapAt(
   } else if (!hasAnchor) {
     next = applyImageWrap(drawing, wrap, undefined, undefined, zOrder)
   } else {
-    next = swapAnchorWrap(drawing, wrap, zOrder)
+    next = swapWrapElement(drawing, wrap, zOrder)
   }
   return paragraphXml.slice(0, seg.start) + next + paragraphXml.slice(seg.end)
 }
 
-/**
- * Switch the wrap mode of an existing wp:anchor drawing in place: only the
- * wrap element, behindDoc and (when given) relativeHeight change, so the
- * positionH/V bytes keep the object where it was.
- */
-export function swapAnchorWrap(drawingXml: string, wrap: ImageWrap, zOrder?: number): string {
+/** only the wrap element, behindDoc and (when given) relativeHeight of an existing wp:anchor change */
+function swapWrapElement(drawingXml: string, wrap: ImageWrap, zOrder?: number): string {
   const behind = wrap === 'behind' ? '1' : '0'
-  const wrapElement =
-    wrap === 'front' || wrap === 'behind'
-      ? '<wp:wrapNone/>'
-      : wrap === 'topBottom'
-        ? '<wp:wrapTopAndBottom/>'
-        : '<wp:wrapSquare wrapText="bothSides"/>'
+  const existing = drawingXml.match(WRAP_ELEMENT_RE)?.[0]
+  const fresh = wrapElementOf(wrap, existing)
+  const nameOf = (element: string) => /^<wp:(\w+)/.exec(element)?.[1]
+  // an element already of the kind keeps what else it says (wrapText, its own distances)
+  const wrapElement = existing && nameOf(existing) === nameOf(fresh) ? existing : fresh
   let next = drawingXml
     .replace(WRAP_ELEMENT_RE, '')
     .replace(/<wp:anchor[^>]*>/, (tag) =>
@@ -499,6 +585,51 @@ export function swapAnchorWrap(drawingXml: string, wrap: ImageWrap, zOrder?: num
   return /<wp:docPr/.test(next)
     ? next.replace(/<wp:docPr/, `${wrapElement}<wp:docPr`)
     : next.replace(/<a:graphic[\s>]/, (m) => `${wrapElement}${m}`)
+}
+
+const POSITION_H = /<wp:positionH\b[^>]*>[\s\S]*?<\/wp:positionH>/
+const POSITION_V = /<wp:positionV\b[^>]*>[\s\S]*?<\/wp:positionV>/
+const RELATIVE_HEIGHT = /\brelativeHeight\s*=\s*"[^"]*"/
+
+/**
+ * Give a picture's wp:anchor another wrap so that it reads back (anchorWrapOf)
+ * as exactly that wrap, keeping its place, frames and distances. Two places
+ * read the same whatever wraps them: a picture block in a side-margin strip is
+ * restated from the margin where the reader put it (`block.xEmu`); a picture
+ * centred in its column takes the wrap's side, as every wrap change used to do.
+ */
+export function swapAnchorWrap(
+  xml: string,
+  wrap: ImageWrap,
+  zOrder?: number,
+  block?: { xEmu?: number | null },
+): string {
+  const reads = (out: string) => anchorWrapOf(out, !!block) === wrap
+  const was = anchorWrapOf(xml, !!block)
+  if (!was) return applyImageWrap(xml, wrap, undefined, undefined, zOrder)
+  const side = wrapSideOf(wrap)
+  const flip = !!side && !!wrapSideOf(was) && side !== wrapSideOf(was)
+  const swapped = swapWrapElement(xml, wrap, zOrder)
+  const kept = withWrapSide(swapped, wrap, flip, !!block)
+  if (reads(kept)) return kept
+  if (block?.xEmu != null && Number.isFinite(block.xEmu)) {
+    const restated = withWrapSide(
+      swapped.replace(
+        POSITION_H,
+        `<wp:positionH relativeFrom="margin"><wp:posOffset>${Math.round(block.xEmu)}</wp:posOffset></wp:positionH>`,
+      ),
+      wrap,
+      false,
+      true,
+    )
+    if (reads(restated)) return restated
+  }
+  const placeV = POSITION_V.exec(xml)?.[0]
+  const rank = zOrder === undefined ? RELATIVE_HEIGHT.exec(xml)?.[0] : undefined
+  let out = applyImageWrap(xml, wrap, undefined, undefined, zOrder)
+  if (placeV) out = out.replace(POSITION_V, () => placeV)
+  if (rank) out = out.replace(RELATIVE_HEIGHT, () => rank)
+  return out
 }
 
 // ---- protected field / formula token patching ----
@@ -852,6 +983,10 @@ function patchCellXml(
           ? `<w:p>${firstPPr}${keep}</w:p>`
           : `<w:p>${firstPPr}<w:r>${rPr}${cellRunContentXml(entry)}</w:r>${keep}</w:p>`
       }
+      if (aligned && entry.inPlace && !entry.format && entry.xml === undefined) {
+        const edited = entry.inPlace(originals[i]!)
+        if (edited !== null) return edited
+      }
       const template = originals[Math.min(i, originals.length - 1)] ?? ''
       const pPr = entry.format
         ? mergeCellParaFormat(pPrOf(template), entry.format, entry.original)
@@ -948,6 +1083,9 @@ export type CellParaPatch =
       /** paragraph format: only the pPr groups that differ from `original` are rebuilt (mergeCellParaFormat) */
       format?: ParaFormat
       original?: ParaFormat
+      /** the original paragraph with the edit's text written into its w:t elements, null when
+       *  the edit is more than text; tried before the paragraph is rebuilt from `runs` */
+      inPlace?: (paragraphXml: string) => string | null
     }
   | null
 
@@ -1185,11 +1323,18 @@ function patchTxbxContent(
  * w:txbxContent among all non-fallback segments, empty ones included, so the
  * mapping survives paragraphs that mix text-bearing boxes with ink-only
  * shapes. `inject` carries the first text of shapes that have no
- * w:txbxContent at all, addressed by their wps:cNvPr id.
+ * w:txbxContent at all, addressed by their wps:cNvPr id, or by the ordinal of
+ * their drawing (TextboxDisplay.drawingIndex) when they have none.
  */
+export interface ShapeTextInject {
+  shapeId?: string
+  drawingIndex?: number
+  paras: TextboxParaPatch[]
+}
+
 export interface TextboxParasPatchSet {
   byIndex?: ReadonlyArray<ReadonlyArray<TextboxParaPatch | null | undefined> | null | undefined>
-  inject?: ReadonlyArray<{ shapeId: string; paras: TextboxParaPatch[] }>
+  inject?: ReadonlyArray<ShapeTextInject>
 }
 
 /**
@@ -1313,14 +1458,24 @@ export function textboxParaTexts(paragraphXml: string): string[][] {
  * rewritten instead. The VML fallback twin is left alone: only pre-2010 Word
  * builds read it, and pairing it up is not worth corrupting on a miss.
  */
-function injectShapeText(
-  paragraphXml: string,
-  entry: { shapeId: string; paras: TextboxParaPatch[] },
-): string {
-  for (const seg of xmlSegments(paragraphXml, 'wps:wsp', 0, paragraphXml.length)) {
+function injectShapeText(paragraphXml: string, entry: ShapeTextInject): string {
+  const own =
+    entry.shapeId === undefined && entry.drawingIndex !== undefined
+      ? xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length)[entry.drawingIndex]
+      : undefined
+  if (entry.shapeId === undefined && !own) return paragraphXml
+  const shapes = xmlSegments(
+    paragraphXml,
+    'wps:wsp',
+    own?.start ?? 0,
+    own?.end ?? paragraphXml.length,
+  )
+  // a drawing of several shapes does not say which one is meant
+  if (own && shapes.length !== 1) return paragraphXml
+  for (const seg of shapes) {
     let shapeXml = paragraphXml.slice(seg.start, seg.end)
     const id = /<wps:cNvPr\b[^>]*\bid="([^"]+)"/.exec(shapeXml)?.[1]
-    if (id !== entry.shapeId) continue
+    if (!own && id !== entry.shapeId) continue
     if (shapeXml.includes('<wps:txbx')) {
       const content = xmlSegments(shapeXml, 'w:txbxContent', 0, shapeXml.length)[0]
       if (!content) return paragraphXml
@@ -1557,6 +1712,14 @@ export interface ShapeStylePatch {
   fillHex?: string | null
   /** outline color hex without '#'; null = no outline; undefined = keep */
   borderHex?: string | null
+  /** a gradient in the fill's place; wins over fillHex */
+  fillGradient?: Extract<TextFill, { kind: 'gradient' }>
+  /** a stretched picture in the fill's place, by its relationship id (or placeholder); wins over fillHex */
+  fillPicture?: string
+  /** a:prstDash value of the outline ('solid' for an unbroken one); undefined = keep */
+  dash?: string
+  /** which ends of the outline carry an arrow; an arrow that is there keeps its form; undefined = keep */
+  arrows?: { head: boolean; tail: boolean }
   /** rotation in degrees clockwise; null or 0 clears a:xfrm@rot; undefined = keep */
   rotDeg?: number | null
   /** turn a:xfrm@flipH / @flipV over from what the drawing says now */
@@ -1568,6 +1731,8 @@ export interface ShapeStylePatch {
   vert?: TextboxVert | null
   /** the box's own drawing (TextboxDisplay.drawingIndex); without it the box is the nth box drawing */
   drawingIndex?: number
+  /** a shape inside a group, by its wps:cNvPr id: its fill and outline are written on it */
+  memberId?: string
 }
 
 function patchBodyVert(drawingXml: string, vert: TextboxVert | null): string {
@@ -1641,35 +1806,152 @@ function patchShapeLineWidth(spPr: string, borderWidthPx: number | null): string
   return spPr.replace(ln[0], tag)
 }
 
-/** Replace the first fill slot (a:solidFill/a:noFill) inside an XML slice. */
-function replaceFillSlot(xml: string, hex: string | null): string {
-  const markup = hex ? `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>` : '<a:noFill/>'
-  if (/<a:solidFill>[\s\S]*?<\/a:solidFill>/.test(xml)) {
-    return xml.replace(/<a:solidFill>[\s\S]*?<\/a:solidFill>/, markup)
+const FILL_TAGS = ['a:noFill', 'a:solidFill', 'a:gradFill', 'a:blipFill', 'a:pattFill', 'a:grpFill']
+/** what stands before the fill in a:CT_ShapeProperties, and the order inside a:ln */
+const BEFORE_FILL = ['a:xfrm', 'a:custGeom', 'a:prstGeom']
+const LN_ORDER = [
+  FILL_TAGS,
+  ['a:prstDash', 'a:custDash'],
+  ['a:round', 'a:bevel', 'a:miter'],
+  ['a:headEnd'],
+  ['a:tailEnd'],
+]
+
+const solidOrNone = (hex: string | null): string =>
+  hex ? `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>` : '<a:noFill/>'
+
+/** an element with the children `tags` replaced by `markup`, put after everything named in `before` */
+function withChild(
+  xml: string,
+  tags: readonly string[],
+  markup: string,
+  before: readonly string[],
+): string {
+  const open = /^<[^>]*>/.exec(xml)![0]
+  const name = /^<([\w:]+)/.exec(open)![1]
+  const empty = open.endsWith('/>')
+  const inner = empty ? '' : xml.slice(open.length, xml.lastIndexOf('</'))
+  const kept = splitXmlChildren(inner).filter((child) => !tags.includes(child.name))
+  let at = 0
+  kept.forEach((child, i) => {
+    if (before.includes(child.name)) at = i + 1
+  })
+  const children = kept.map((child) => child.xml)
+  children.splice(at, 0, markup)
+  return `${empty ? open.replace(/\s*\/>$/, '>') : open}${children.join('')}</${name}>`
+}
+
+function gradientXml(fill: Extract<TextFill, { kind: 'gradient' }>): string {
+  const stops = fill.stops
+    .map(({ pos, color, alpha }) => {
+      const see =
+        alpha !== undefined && alpha < 1 ? `<a:alpha val="${Math.round(alpha * 100000)}"/>` : ''
+      return `<a:gs pos="${Math.round(pos * 100000)}"><a:srgbClr val="${color}">${see}</a:srgbClr></a:gs>`
+    })
+    .join('')
+  const { l, t, r, b } = fill.fillToRect ?? { l: 50000, t: 50000, r: 50000, b: 50000 }
+  const spread = fill.path
+    ? `<a:path path="${fill.path}"><a:fillToRect l="${l}" t="${t}" r="${r}" b="${b}"/></a:path>`
+    : `<a:lin ang="${Math.round(fill.angleDeg * 60000)}" scaled="${fill.scaled ? 1 : 0}"/>`
+  return `<a:gradFill rotWithShape="1"><a:gsLst>${stops}</a:gsLst>${spread}</a:gradFill>`
+}
+
+const pictureFillXml = (rId: string): string =>
+  `<a:blipFill dpi="0" rotWithShape="1"><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${escapeXmlAttr(rId)}"/>` +
+  '<a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill>'
+
+/** the shape's own fill, whatever it was: a gradient, a picture or a theme fill gives way too */
+function patchShapeFill(spPr: string, style: ShapeStylePatch): string {
+  const markup = style.fillGradient
+    ? gradientXml(style.fillGradient)
+    : style.fillPicture
+      ? pictureFillXml(style.fillPicture)
+      : style.fillHex !== undefined
+        ? solidOrNone(style.fillHex)
+        : null
+  return markup === null ? spPr : withChild(spPr, FILL_TAGS, markup, BEFORE_FILL)
+}
+
+/** colour, dashes and arrows of the outline; a shape without an a:ln of its own gets one */
+function patchShapeLine(spPr: string, style: ShapeStylePatch): string {
+  const { borderHex, dash, arrows } = style
+  if (borderHex === undefined && dash === undefined && !arrows) return spPr
+  const was = splitXmlChildren(spPr.slice(spPr.indexOf('>') + 1, spPr.lastIndexOf('</'))).find(
+    (child) => child.name === 'a:ln',
+  )?.xml
+  let ln = was ?? '<a:ln></a:ln>'
+  const put = (slot: number, tags: readonly string[], markup: string) => {
+    ln = withChild(ln, tags, markup, LN_ORDER.slice(0, slot).flat())
   }
-  if (xml.includes('<a:noFill/>')) return xml.replace('<a:noFill/>', markup)
-  return xml
+  if (borderHex !== undefined) put(0, FILL_TAGS, solidOrNone(borderHex))
+  if (dash !== undefined) put(1, LN_ORDER[1], `<a:prstDash val="${escapeXmlAttr(dash)}"/>`)
+  if (arrows)
+    for (const [slot, tag, on] of [
+      [3, 'a:headEnd', arrows.head],
+      [4, 'a:tailEnd', arrows.tail],
+    ] as const) {
+      const type = new RegExp(`<${tag}\\b[^>]*\\btype="([^"]*)"`).exec(ln)?.[1]
+      const has = !!type && type !== 'none'
+      if (has !== on) put(slot, [tag], `<${tag} type="${on ? 'triangle' : 'none'}"/>`)
+    }
+  if (was === ln || (was === undefined && ln === '<a:ln></a:ln>')) return spPr
+  return was === undefined
+    ? withChild(spPr, ['a:ln'], ln, [...BEFORE_FILL, ...FILL_TAGS])
+    : spPr.replace(was, () => ln)
+}
+
+const styleIdle = (s: ShapeStylePatch | null | undefined): boolean =>
+  s == null ||
+  (s.fillHex === undefined &&
+    s.borderHex === undefined &&
+    s.fillGradient === undefined &&
+    s.fillPicture === undefined &&
+    s.dash === undefined &&
+    s.arrows === undefined &&
+    s.rotDeg === undefined &&
+    !s.toggleFlipH &&
+    !s.toggleFlipV &&
+    s.borderWidthPx === undefined &&
+    s.vert === undefined)
+
+const WSP_SPPR = /<wps:spPr(?:\s[^>]*[^>/])?>[\s\S]*?<\/wps:spPr>/
+
+/** fill and outline of the group members among `styles`; what is left of each goes by its drawing */
+function patchGroupMembers(
+  paragraphXml: string,
+  styles: ReadonlyArray<ShapeStylePatch | null | undefined>,
+): { xml: string; rest: Array<ShapeStylePatch | null | undefined> } {
+  let xml = paragraphXml
+  const rest = styles.map((style) => {
+    if (!style?.memberId) return style
+    const { rotDeg, toggleFlipH, toggleFlipV, vert, drawingIndex } = style
+    const others = { rotDeg, toggleFlipH, toggleFlipV, vert, drawingIndex }
+    const named = new RegExp(`^<wps:wsp\\b[^>]*>\\s*<wps:cNvPr\\b[^>]*\\bid="${style.memberId}"`)
+    const found = xmlSegments(xml, 'wps:wsp', 0, xml.length).filter(({ start, end }) =>
+      named.test(xml.slice(start, end)),
+    )
+    // ids are not always unique: a shape that cannot be told apart is left alone
+    if (found.length !== 1) return others
+    const { start, end } = found[0]
+    const shape = xml.slice(start, end).replace(WSP_SPPR, (spPr) => {
+      const drawn = patchShapeLine(patchShapeFill(spPr, style), style)
+      return style.borderWidthPx === undefined
+        ? drawn
+        : patchShapeLineWidth(drawn, style.borderWidthPx)
+    })
+    xml = xml.slice(0, start) + shape + xml.slice(end)
+    return others
+  })
+  return { xml, rest }
 }
 
 /** Recolor floating shapes/textboxes/lines (same drawing set as extractTextboxes). */
 export function patchShapeStyles(
-  paragraphXml: string,
-  styles: ReadonlyArray<ShapeStylePatch | null | undefined>,
+  sourceXml: string,
+  sourceStyles: ReadonlyArray<ShapeStylePatch | null | undefined>,
 ): string {
-  if (
-    styles.every(
-      (s) =>
-        s == null ||
-        (s.fillHex === undefined &&
-          s.borderHex === undefined &&
-          s.rotDeg === undefined &&
-          !s.toggleFlipH &&
-          !s.toggleFlipV &&
-          s.borderWidthPx === undefined &&
-          s.vert === undefined),
-    )
-  )
-    return paragraphXml
+  if (sourceStyles.every(styleIdle)) return sourceXml
+  const { xml: paragraphXml, rest: styles } = patchGroupMembers(sourceXml, sourceStyles)
   const drawings = xmlSegments(paragraphXml, 'w:drawing', 0, paragraphXml.length)
   let out = ''
   let cursor = 0
@@ -1677,43 +1959,17 @@ export function patchShapeStyles(
   for (const [index, drawing] of drawings.entries()) {
     let drawingXml = paragraphXml.slice(drawing.start, drawing.end)
     const style = targets[index]
-    if (
-      !style ||
-      (style.fillHex === undefined &&
-        style.borderHex === undefined &&
-        style.rotDeg === undefined &&
-        !style.toggleFlipH &&
-        !style.toggleFlipV &&
-        style.borderWidthPx === undefined &&
-        style.vert === undefined)
-    )
-      continue
+    if (!style || styleIdle(style)) continue
     const flips = !!style.toggleFlipH || !!style.toggleFlipV
-    const spPrMatch = /<wps:spPr>[\s\S]*?<\/wps:spPr>/.exec(drawingXml)
+    // Word writes attributes on it (bwMode) as often as not
+    const spPrMatch = WSP_SPPR.exec(drawingXml)
     if (spPrMatch) {
       let spPr = spPrMatch[0]
-      const lnStart = spPr.search(/<a:ln[\s>]/)
-      if (style.fillHex !== undefined) {
-        // the shape fill slot lives before a:ln; outline colors stay untouched
-        const head = lnStart === -1 ? spPr : spPr.slice(0, lnStart)
-        const tail = lnStart === -1 ? '' : spPr.slice(lnStart)
-        spPr = replaceFillSlot(head, style.fillHex) + tail
-      }
-      if (style.borderHex !== undefined) {
-        const lnMatch = /<a:ln[\s>][\s\S]*?<\/a:ln>/.exec(spPr)
-        if (lnMatch) {
-          spPr = spPr.replace(lnMatch[0], replaceFillSlot(lnMatch[0], style.borderHex))
-        } else if (style.borderHex) {
-          spPr = spPr.replace(
-            '</wps:spPr>',
-            `<a:ln><a:solidFill><a:srgbClr val="${style.borderHex}"/></a:solidFill></a:ln></wps:spPr>`,
-          )
-        }
-      }
+      spPr = patchShapeLine(patchShapeFill(spPr, style), style)
       if (style.rotDeg !== undefined) spPr = patchShapeRotation(spPr, style.rotDeg)
       if (flips) spPr = toggleShapeFlips(spPr, !!style.toggleFlipH, !!style.toggleFlipV)
       if (style.borderWidthPx !== undefined) spPr = patchShapeLineWidth(spPr, style.borderWidthPx)
-      drawingXml = drawingXml.replace(spPrMatch[0], spPr)
+      drawingXml = drawingXml.replace(spPrMatch[0], () => spPr)
     }
     // a picture drawn as a box of its paragraph turns on its own pic:spPr
     const picSpPr = spPrMatch ? null : /<pic:spPr\b[^>]*>[\s\S]*?<\/pic:spPr>/.exec(drawingXml)
@@ -1867,7 +2123,8 @@ interface PPrChild {
 /** w:spacing element for a ParaFormat ('' when nothing is set) — shared by body and table-cell paragraphs */
 function paraSpacingXml(format: ParaFormat): string {
   const attrs: string[] = []
-  if (format.spaceBefore && format.spaceBefore > 0) {
+  // explicit 0 overrides the style's space-before, as below for the space after
+  if (format.spaceBefore !== undefined && format.spaceBefore >= 0) {
     attrs.push(`w:before="${Math.round(format.spaceBefore)}"`)
   }
   // explicit "0" must be written back: a bare literal would not override a
@@ -1933,6 +2190,8 @@ function formatPPrChildren(format: ParaFormat | undefined): PPrChild[] {
     out.push({ name: 'w:shd', xml: `<w:shd w:val="${val}" w:color="${color}" w:fill="${fill}"/>` })
   }
   if (format.bidi) out.push({ name: 'w:bidi', xml: '<w:bidi/>' })
+  // an explicit off only exists to override a right-to-left style
+  else if (format.bidi === false) out.push({ name: 'w:bidi', xml: '<w:bidi w:val="0"/>' })
   const spacing = paraSpacingXml(format)
   if (spacing) out.push({ name: 'w:spacing', xml: spacing })
   const indAttrs: string[] = []
@@ -2305,6 +2564,7 @@ function pprGroupUnchanged(
       return raw !== undefined && rawBool(raw) === v
     }
     case 'w:bidi':
+      if (raw === undefined && f.bidi === false) return false
       return rawBool(raw) === !!f.bidi
     case 'w:jc': {
       const val = rawAttr(raw, 'w:val')
@@ -2739,9 +2999,21 @@ function revisionPPrChangeXml(changeJson: string): string | null {
     unknown
   >
   // a property the snapshot holds as null was not set: writing it would record an explicit off
-  const oldFormat = Object.fromEntries(
+  const { bidi, bidiOff, ...kept } = Object.fromEntries(
     Object.entries(snapshot).filter(([, value]) => value !== null),
-  ) as ParaFormat
+  )
+  // the editor's record holds tab stops and a drop cap as its nodes do, as JSON text
+  for (const field of ['tabStops', 'dropCap']) {
+    const value = kept[field]
+    if (typeof value === 'string') kept[field] = JSON.parse(value)
+  }
+  // the editor's record holds the node's bidi, whose false is its default, and says an own
+  // off as bidiOff; a record read from a file has no bidiOff and holds false only for an own off
+  const ownOff = 'bidiOff' in snapshot ? bidiOff === true : bidi === false
+  const oldFormat = {
+    ...kept,
+    ...(bidi === true ? { bidi: true } : ownOff ? { bidi: false } : {}),
+  } as ParaFormat
   const children: PPrChild[] = []
   if (old.styleId) {
     children.push({
@@ -3165,6 +3437,12 @@ function setTblPrChild(tblPr: string, name: string, xml: string | null): string 
   return `${open}${children.map((child) => child.xml).join('')}</w:tblPr>`
 }
 
+function preferredWidthXml(width: TablePreferredWidth): string {
+  if (width.type === 'pct') return `<w:tblW w:w="${Math.round(width.pct * 50)}" w:type="pct"/>`
+  if (width.type === 'dxa') return `<w:tblW w:w="${Math.round(width.twips)}" w:type="dxa"/>`
+  return '<w:tblW w:w="0" w:type="auto"/>'
+}
+
 function tableLookXml(look: NonNullable<TableModel['tableLook']>): string {
   const val =
     (look.firstRow ? 0x20 : 0) |
@@ -3500,6 +3778,8 @@ function tableModelXml(
       `<w:tblLayout w:type="${effectiveAutoFit === 'fixed' ? 'fixed' : 'autofit'}"/>`,
     )
   }
+  if (model.preferredWidth)
+    tblPr = setTblPrChild(tblPr, 'w:tblW', preferredWidthXml(model.preferredWidth))
   // an edited indent replaces the original w:tblInd; AutoFit Window resets it to
   // zero, and Word then drops the element (probe 2026-11-23)
   if (originalTblPr && model.indentTwips !== undefined) {
@@ -3533,6 +3813,9 @@ function tableModelXml(
       'w:jc',
       model.align === 'left' ? null : `<w:jc w:val="${model.align}"/>`,
     )
+  }
+  if (model.bidiVisual !== undefined) {
+    tblPr = setTblPrChild(tblPr, 'w:bidiVisual', model.bidiVisual ? '<w:bidiVisual/>' : null)
   }
   if (model.caption !== undefined) {
     tblPr = setTblPrChild(
@@ -3615,15 +3898,8 @@ function resizeDrawingExtents(xml: string, widthPx: number, heightPx: number): s
 export function inlinePictureDrawingXml(o: InlinePictureXmlOptions): string {
   const cx = Math.max(1, Math.round(o.widthPx * EMU_PER_PX))
   const cy = Math.max(1, Math.round(o.heightPx * EMU_PER_PX))
-  // Word lays the drawing out against the unrotated wp:extent plus
-  // wp:effectExtent: a rotated non-square picture needs the bounding-box
-  // overflow recorded there (same math as patchImageParagraphXml)
   const rot = o.rotDeg ? ((Math.round(o.rotDeg) % 360) + 360) % 360 : 0
-  const rad = (rot * Math.PI) / 180
-  const bw = Math.abs(cx * Math.cos(rad)) + Math.abs(cy * Math.sin(rad))
-  const bh = Math.abs(cx * Math.sin(rad)) + Math.abs(cy * Math.cos(rad))
-  const eeX = Math.max(0, Math.round((bw - cx) / 2))
-  const eeY = Math.max(0, Math.round((bh - cy) / 2))
+  const room = turnRoomEmu(cx, cy, rot)
   const id = String(o.docPrId)
   const name = `Picture ${id}`
   const blip = o.svgRId
@@ -3632,7 +3908,7 @@ export function inlinePictureDrawingXml(o: InlinePictureXmlOptions): string {
   return (
     '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
     `<wp:extent cx="${cx}" cy="${cy}"/>` +
-    `<wp:effectExtent l="${eeX}" t="${eeY}" r="${eeX}" b="${eeY}"/>` +
+    `<wp:effectExtent l="${room.x}" t="${room.y}" r="${room.x}" b="${room.y}"/>` +
     `<wp:docPr id="${id}" name="${name}"${o.altText ? ` descr="${escapeXmlAttr(o.altText)}"` : ''}/>` +
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
     '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
@@ -4668,10 +4944,12 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
 
 const EMU_PER_POINT = 12700
 
-/** a w14 colour with its transparency, as the reader takes it back */
+/** a w14 colour as the reader takes it back: w14:alpha is how transparent the colour is */
 function w14ColorXml(color: string, alpha: number | undefined): string {
   const inner =
-    alpha !== undefined && alpha < 1 ? `<w14:alpha w14:val="${Math.round(alpha * 100000)}"/>` : ''
+    alpha !== undefined && alpha < 1
+      ? `<w14:alpha w14:val="${Math.round((1 - alpha) * 100000)}"/>`
+      : ''
   const hex = escapeXmlAttr(color)
   return inner
     ? `<w14:srgbClr w14:val="${hex}">${inner}</w14:srgbClr>`
@@ -4737,12 +5015,31 @@ function w14GlowXml(glow: TextGlow): string {
   return `<w14:glow w14:rad="${rad}">${w14ColorXml(glow.color, glow.alpha)}</w14:glow>`
 }
 
+/** the corner or side Office anchors a shadow at: the one it is thrown away from */
+const SHADOW_ANCHORS: Record<number, string> = {
+  0: 'l',
+  45: 'tl',
+  90: 't',
+  135: 'tr',
+  180: 'r',
+  225: 'br',
+  270: 'b',
+  315: 'bl',
+}
+
 function w14ShadowXml(shadow: TextShadow): string {
+  const { sx, sy, kx, ky, algn } = shadow.shape ?? {
+    sx: 100000,
+    sy: 100000,
+    kx: 0,
+    ky: 0,
+    algn: SHADOW_ANCHORS[shadow.dirDeg] ?? 'tl',
+  }
   return (
     `<w14:shadow w14:blurRad="${Math.round(shadow.blurPt * EMU_PER_POINT)}" ` +
     `w14:dist="${Math.round(shadow.distPt * EMU_PER_POINT)}" ` +
     `w14:dir="${Math.round(shadow.dirDeg * 60000)}" ` +
-    'w14:sx="100000" w14:sy="100000" w14:kx="0" w14:ky="0" w14:algn="tl">' +
+    `w14:sx="${sx}" w14:sy="${sy}" w14:kx="${kx}" w14:ky="${ky}" w14:algn="${escapeXmlAttr(algn)}">` +
     `${w14ColorXml(shadow.color, shadow.alpha)}</w14:shadow>`
   )
 }
@@ -4751,7 +5048,7 @@ function w14ReflectionXml(reflection: TextReflection): string {
   const pct = (v: number) => Math.round(v * 100000)
   return (
     `<w14:reflection w14:blurRad="${Math.round(reflection.blurPt * EMU_PER_POINT)}" ` +
-    `w14:stA="${pct(reflection.startAlpha)}" w14:stPos="0" w14:endA="300" ` +
+    `w14:stA="${pct(reflection.startAlpha)}" w14:stPos="0" w14:endA="${pct(reflection.endAlpha ?? REFLECTION_END_ALPHA)}" ` +
     `w14:endPos="${pct(reflection.endPos)}" ` +
     `w14:dist="${Math.round(reflection.distPt * EMU_PER_POINT)}" ` +
     'w14:dir="5400000" w14:fadeDir="5400000" w14:sx="100000" w14:sy="-100000" ' +
@@ -4915,6 +5212,11 @@ function rawOnOff(xml: string | undefined): boolean | undefined {
   const val = rawAttr(xml, 'w:val')
   if (val === undefined) return true
   return !['0', 'false', 'none', 'off'].includes(val.toLowerCase())
+}
+
+/** A model false is the run's own off, which only an off element in the raw rPr matches */
+function rawToggleEqual(xml: string | undefined, model: boolean | undefined): boolean {
+  return model === false ? rawOnOff(xml) === false : rawBool(xml) === !!model
 }
 
 const rawInt = (xml: string | undefined): number | undefined => {
@@ -5225,15 +5527,15 @@ export function mergeRPrModel(rawRPr: string, run: Run, insideLink: boolean): st
         )
       }
       case 'bold':
-        return rawBool(rawOf(cs ? 'w:bCs' : 'w:b')) === !!run.bold
+        return rawToggleEqual(rawOf(cs ? 'w:bCs' : 'w:b'), run.bold)
       case 'italic':
-        return rawBool(rawOf(cs ? 'w:iCs' : 'w:i')) === !!run.italic
+        return rawToggleEqual(rawOf(cs ? 'w:iCs' : 'w:i'), run.italic)
       case 'strike':
-        return rawBool(rawOf('w:strike')) === !!run.strike
+        return rawToggleEqual(rawOf('w:strike'), run.strike)
       case 'caps':
         return rawCaps(rawOf('w:caps'), rawOf('w:smallCaps')) === run.caps
       case 'dstrike':
-        return rawBool(rawOf('w:dstrike')) === !!run.dstrike
+        return rawToggleEqual(rawOf('w:dstrike'), run.dstrike)
       // `vanish` may be style-inherited; only the run's own value is compared
       case 'vanish':
         return run.vanishOwn === undefined || rawOnOff(rawOf('w:vanish')) === run.vanishOwn
@@ -5678,6 +5980,10 @@ export function buildAnchoredTextboxParagraphXml(opts: AnchoredTextboxOptions): 
   return `<w:p>${holderPPr}<w:r>${alternateContent}</w:r></w:p>`
 }
 
+/** Outline width a new gallery shape states (1pt, the line style its a:lnRef names in
+ *  Office themes): unstated, the width would follow the document theme on reopen. */
+export const NEW_SHAPE_OUTLINE_EMU = 12700
+
 /**
  * Build a <w:p> fragment for a floating WPS shape (prstGeom) with optional
  * text content. Same anchor structure as buildTextboxParagraphXml.
@@ -5702,7 +6008,7 @@ export function buildShapeParagraphXml(opts: {
     `<a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm>` +
     `<a:prstGeom prst="${opts.prst}"><a:avLst/></a:prstGeom>` +
     `<a:solidFill><a:srgbClr val="${fillHex}"/></a:solidFill>` +
-    `<a:ln><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:ln>` +
+    `<a:ln w="${NEW_SHAPE_OUTLINE_EMU}"><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:ln>` +
     `</wps:spPr>`
 
   // Word centers autoshape text both ways (a survey of 279 Word-authored documents
@@ -5890,7 +6196,9 @@ function eqLayoutFieldXml(run: Run, insideLink: boolean): string {
     `<w:r>${props}<w:instrText xml:space="preserve">${escapeXmlText(text)}</w:instrText></w:r>`
   const size = run.sizeHalfPoints ?? DEFAULT_SIZE_HALF_POINTS
   let body: string
-  if (layout.kind === 'enclose') {
+  if (layout.kind === 'single') {
+    body = code(` eq \\o(${layout.b},)`)
+  } else if (layout.kind === 'enclose') {
     const enclosure =
       layout.style === 'enlarge'
         ? rPr({

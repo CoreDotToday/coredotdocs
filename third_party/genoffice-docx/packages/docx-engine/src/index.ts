@@ -6,6 +6,7 @@ export {
   isSfnt,
   parseFontTable,
   readEmbeddedFonts,
+  sfntCodePoints,
   sfntLineMetrics,
 } from './font-table'
 export { decodeEntities } from './parse-xml-text'
@@ -168,10 +169,14 @@ export {
   setCaptionNumberingXml,
   type CaptionNumbering,
 } from './caption-numbering'
+export { anchorWrapOf } from './anchor-wrap'
 export {
   TABLE_HEADER_FILL,
   applyImageWrap,
   applyImageZOrder,
+  anchorFramesOf,
+  setAnchorWrapDistances,
+  swapAnchorWrap,
   applyShapeWrapAt,
   applyShapeZOrderAt,
   moveShapeAnchorAt,
@@ -179,6 +184,7 @@ export {
   type ShapeDrawingLocation,
   buildAnchoredTextboxParagraphXml,
   buildShapeParagraphXml,
+  NEW_SHAPE_OUTLINE_EMU,
   buildTextboxParagraphXml,
   buildWordArtParagraphXml,
   type AnchoredTextboxOptions,
@@ -244,6 +250,7 @@ export {
   type TextboxParasPatchSet,
   inlinePictureDrawingXml,
   resizeInlinePictureXml,
+  setPictureCrop,
   NEW_PICTURE_SVG_SUFFIX,
   NEW_PICTURE_TOKEN_PREFIX,
   type InlinePictureXmlOptions,
@@ -304,6 +311,7 @@ export {
   type MathPr,
   type MathPrEdit,
 } from './math-pr'
+export { turnedBoxOf } from './picture-turn'
 export {
   patchHfPicturesXml,
   patchRunPictureXml,
@@ -311,6 +319,13 @@ export {
   setRunPictureAlt,
   type RunPictureGeometry,
 } from './run-picture'
+export {
+  pictureHyperlinkOf,
+  pictureHyperlinkToken,
+  samePictureHyperlink,
+  setPictureHyperlink,
+  type PictureHyperlink,
+} from './picture-hyperlink'
 export { scanBody, type BodyElement, type BodyScan } from './scan'
 export {
   BLANK_BULLET_NUM_ID,
@@ -350,6 +365,7 @@ export {
   readSections,
   readSectionSettings,
   sectionSettingsFromXml,
+  gutterSide,
   pageBordersXml,
   LINE_BORDER_VALS,
   notePropsFromXml,
@@ -369,8 +385,12 @@ export {
   type WatermarkSpec,
 } from './watermark'
 export {
-  BUILT_IN_HF_TAB_STOPS,
   builtInHeadingStyleUpsert,
+  builtInQuickStyleInfos,
+  builtInQuickStyleUpsert,
+} from './builtin-quick-styles'
+export {
+  BUILT_IN_HF_TAB_STOPS,
   mergeStyleXml,
   mergeDefaultFontsXml,
   type DefaultFonts,
@@ -423,6 +443,7 @@ export {
   resolveThemeColor,
   type ThemeFormat,
 } from './theme'
+export { glowPresetColor } from './parse-drawing-geometry'
 export { OFFICE_THEMES, OFFICE_THEME_COLORS, OFFICE_THEME_FONTS } from './office-themes-data'
 export {
   buildThmx,
@@ -503,10 +524,17 @@ export {
 } from './revision-xml'
 export { findReplaceStoryXml, type StoryFindReplaceResult } from './story-find-replace'
 export {
+  mapParagraphText,
+  type ParagraphTextEdit,
+  type ParagraphTextMap,
+  type ParagraphTextPiece,
+} from './paragraph-text-map'
+export {
   resolveParagraphProps,
   resolveCtxOf,
   resolveParagraphPropsXml,
   resolveRunProps,
+  unstatedParaSpacing,
   shadowCompare,
   type EffectivePPr,
   type EffectiveRPr,
@@ -564,6 +592,7 @@ export { carriableBlockXml, carriableSectionBreakXml, docxRootNamespaces } from 
 export { docxBookmarkNames, docxBookmarkRange, type BookmarkRange } from './bookmark-range'
 export { docxAutoTextBody, docxAutoTextEntries, type GlossaryAutoText } from './glossary-autotext'
 export { buildChartexPartXml } from './chartex-build'
+export { rebuildChartPart } from './chart-rebuild'
 export {
   REL_SIZE_FROM_H,
   REL_SIZE_FROM_V,
@@ -603,3 +632,4 @@ export {
   pictureParagraphRevision,
   type PictureParagraphRevision,
 } from './picture-paragraph-revision'
+export { hfLineSlots } from './hf-source'

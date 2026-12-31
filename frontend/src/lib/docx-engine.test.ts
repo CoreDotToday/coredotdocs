@@ -166,6 +166,19 @@ describe("엔진 다리", () => {
     expect(table.floatPos).toMatchObject({ xSpec: "right", xTwips: 9360 });
   });
 
+  it("글도 id도 없는 도형은 읽기 전용 글상자로 되돌린다 (렌더러의 저장이 찾지 못해 친 글이 빠진다)", () => {
+    const bare = { paras: [""], drawingIndex: 0 }; // 새 엔진: drawing 순번으로만 찾는다
+    const withText = { paras: ["글"], txbxIndex: 0 };
+    const withId = { paras: [""], shapeId: "7", drawingIndex: 1 };
+    const inCell = { paras: [""], drawingIndex: 0 };
+    const parsed = { blocks: [{ id: "b0", docxIndex: 0, type: "paragraph", textboxes: [bare, withText, withId] }, { id: "b1", docxIndex: 1, type: "table", table: { rows: [[{ paras: [""], textboxes: [inCell] }]] } }] } as unknown as ParsedDoc;
+    bridgeParsedDoc(parsed);
+    expect((bare as { readOnly?: boolean }).readOnly).toBe(true);
+    expect((inCell as { readOnly?: boolean }).readOnly).toBe(true);
+    expect((withText as { readOnly?: boolean }).readOnly).toBeUndefined();
+    expect((withId as { readOnly?: boolean }).readOnly).toBeUndefined();
+  });
+
   it("MathType에서 푼 수식 문단은 보호 블록으로 되돌린다 (저장은 원본 XML 그대로)", () => {
     const paragraph = {
       id: "b0", docxIndex: 0, type: "paragraph", styleId: "MTDisplayEquation", originalXml: "<w:p>…</w:p>", format: { pageBreakBefore: true },
