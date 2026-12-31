@@ -328,6 +328,19 @@ class HwpxDocument:
             self._hpf = etree.ElementTree(etree.fromstring(entries["Contents/content.hpf"], parser))
         except etree.XMLSyntaxError as e:
             raise EngineError("Contents/content.hpf를 읽지 못했습니다.") from e
+        self._relocate_misplaced_binaries()
+
+    def _relocate_misplaced_binaries(self) -> None:
+        """1.1.0까지의 그림 넣기는 그림을 `Contents/BinData/`에 쓰고 목록에는 `BinData/…`로 적었다.
+        목록의 href는 패키지 뿌리 기준이라(한글이 저장한 파일의 `BinData/image1.png`) 그 그림은 한글에서도
+        편집기에서도 보이지 않는다. 목록이 가리키는 자리에 파일이 없고 `Contents/` 밑에 있으면 제자리로 옮긴다."""
+        for item in self._hpf.getroot().iter(q("opf:item")):
+            href = item.get("href") or ""
+            misplaced = f"Contents/{href}"
+            if not href.startswith("BinData/") or href in self._entries or misplaced not in self._entries:
+                continue
+            self._entries[href] = self._entries.pop(misplaced)
+            self._order[:] = [href if n == misplaced else n for n in self._order]
 
     # 열기 / 저장 ------------------------------------------------------------
 
@@ -690,17 +703,20 @@ class HwpxDocument:
     # 편집: 그림 -------------------------------------------------------------
 
     def add_binary(self, data: bytes, ext: str, media_type: str) -> str:
-        existing = [n for n in self._entries if n.startswith("Contents/BinData/")]
-        n = len(existing) + 1
-        while f"Contents/BinData/image{n}.{ext}" in self._entries:
-            n += 1
-        name = f"image{n}"
-        path = f"Contents/BinData/{name}.{ext}"
-        self._entries[path] = data
-        self._order.append(path)
+        """그림 파일을 패키지 뿌리의 `BinData/`에 넣고 목록에 올린다 (한글이 저장하는 자리와 같다).
+        이름은 목록의 id·이미 있는 파일과 겹치지 않는 `image<N>`."""
         manifest = self._hpf.getroot().find(q("opf:manifest"))
         if manifest is None:
             manifest = etree.SubElement(self._hpf.getroot(), q("opf:manifest"))
+        taken_ids = {item.get("id") for item in manifest.iter(q("opf:item"))}
+        taken_stems = {n.rsplit("/", 1)[-1].rsplit(".", 1)[0] for n in self._entries if n.startswith("BinData/")}
+        n = len([n for n in self._entries if n.startswith("BinData/")]) + 1
+        while f"image{n}" in taken_ids or f"image{n}" in taken_stems:
+            n += 1
+        name = f"image{n}"
+        path = f"BinData/{name}.{ext}"
+        self._entries[path] = data
+        self._order.append(path)
         etree.SubElement(manifest, q("opf:item"), id=name, href=f"BinData/{name}.{ext}", attrib={"media-type": media_type, "isEmbeded": "1"})
         return name
 

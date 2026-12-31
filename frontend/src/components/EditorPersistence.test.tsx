@@ -41,6 +41,8 @@ vi.mock("@/lib/studio", () => ({
   STUDIO_ENGINE: "test",
   mountStudio: (...args: unknown[]) => mocks.mountStudio(...args),
   studioChangeSeq: (studio: { getSelectionContext: () => Promise<{ changeSeq: number }> }) => studio.getSelectionContext().then((ctx) => ctx.changeSeq),
+  // 이 시험의 다리에는 플러그인이 없다: 편집 번호는 스튜디오의 changeSeq로 물러선다
+  editSeqSource: () => (studio: { getSelectionContext: () => Promise<{ changeSeq: number }> }) => studio.getSelectionContext().then((ctx) => ctx.changeSeq),
   detectLocalFonts: () => Promise.resolve(),
   documentFiles: () => [],
   toArrayBuffer: (bytes: Uint8Array) => bytes.buffer,

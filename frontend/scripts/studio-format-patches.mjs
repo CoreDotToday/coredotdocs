@@ -12,6 +12,8 @@
 // cdd-format-commands     `format:set-char` {fontName|fontSize(pt*100)|textColor|shadeColor|bold…} and
 //                         `format:set-para` {alignment|lineSpacing…} — parameterised commands the shell calls,
 //                         going through the studio's own apply paths (caret-pending format when nothing is selected).
+// cdd-picture-reflow      after a body picture's properties are set, its paragraph is laid out again (0.8.7 leaves the
+//                         line as tall as the picture was, so a picture made larger is drawn over the text below).
 
 export const FORMAT_PATCHES = {
   'cdd-format-context': {
@@ -117,6 +119,34 @@ export const FORMAT_PATCHES = {
       '  },',
     ].join('\n'),
   },
+  // 본문에 놓인 그림의 속성(크기·위치·배치)을 바꾼 뒤 그 문단을 다시 짠다.
+  // rhwp 0.8.7 엔진은 글자처럼 취급한 그림의 크기가 바뀌어도 그 줄의 높이를 그대로 둬서, 키운 그림이 아래 문단 글 위에 겹쳐 그려진다
+  // (저장한 파일과 다시 연 화면은 맞다 — 편집 중 화면만 어긋난다). 문단 끝에 글자 하나를 넣었다 지우면 엔진이 그 문단의 줄을 다시 짠다.
+  // 넣고 지운 것은 엔진에 직접 하므로 실행 취소 기록·변경 이벤트에 남지 않고, 문서 내용은 그대로다.
+  'cdd-picture-reflow': {
+    file: /[\\/]rhwp-studio[\\/]src[\\/]core[\\/]wasm-bridge\.ts$/,
+    find: [
+      "  setPictureProperties(sec: number, para: number, ci: number, props: Record<string, unknown>): { ok: boolean } {",
+      "    if (!this.doc) throw new Error('문서가 로드되지 않았습니다');",
+      "    return JSON.parse(this.doc.setPictureProperties(sec, para, ci, JSON.stringify(props)));",
+      "  }",
+    ].join('\n'),
+    replace: [
+      "  setPictureProperties(sec: number, para: number, ci: number, props: Record<string, unknown>): { ok: boolean } {",
+      "    if (!this.doc) throw new Error('문서가 로드되지 않았습니다');",
+      "    const result = JSON.parse(this.doc.setPictureProperties(sec, para, ci, JSON.stringify(props)));",
+      "    // coredotdocs (cdd-picture-reflow): 그림을 담은 문단의 줄을 다시 짠다",
+      "    try {",
+      "      const end = this.doc.getParagraphLength(sec, para);",
+      "      this.doc.insertText(sec, para, end, ' ');",
+      "      this.doc.deleteText(sec, para, end, 1);",
+      "    } catch {",
+      "      // 줄을 다시 짜지 못해도 속성은 이미 바뀌었다",
+      "    }",
+      "    return result;",
+      "  }",
+    ].join('\n'),
+  },
 }
 
-export const FORMAT_PATCH_NAMES = /** @type {const} */ (['cdd-format-import', 'cdd-format-context', 'cdd-document-fonts-var', 'cdd-document-fonts', 'cdd-format-commands'])
+export const FORMAT_PATCH_NAMES = /** @type {const} */ (['cdd-format-import', 'cdd-format-context', 'cdd-document-fonts-var', 'cdd-document-fonts', 'cdd-format-commands', 'cdd-picture-reflow'])
