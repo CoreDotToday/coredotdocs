@@ -1,0 +1,12 @@
+# 화면 이미지(frontend/Dockerfile)가 저장소 뿌리에서 빌드될 때 쓴다. 백엔드 이미지는 backend/에서 빌드한다
+
+*
+!frontend
+!third_party
+**/node_modules
+**/.next
+**/.env*
+frontend/test-results*
+frontend/public/rhwp
+frontend/public/rhwp-core
+frontend/vendor
