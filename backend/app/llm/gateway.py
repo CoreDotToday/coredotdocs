@@ -251,6 +251,8 @@ def chat(*, model: str, system: str, turns: list[Turn], tools: list[dict[str, An
     transport = transport or http_transport
     max_tokens = max_tokens or settings.chat_max_tokens
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    if settings.auth_mode == "clerk":
+        headers["X-App-Id"] = settings.account_app_id  # 고객의 사용 내역에 어느 서비스에서 썼는지 보인다
     try:
         return _call(provider, model, system, turns, tools, headers, transport, max_tokens)
     except GatewayError as e:

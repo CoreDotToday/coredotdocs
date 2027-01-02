@@ -105,7 +105,8 @@ def run_tool(db: Session, name: str, arguments: Any, session: AiSession | None, 
     response.text = cap_output(response.text, name)
     if not service.visible(document_id):
         document_id = None  # 없는 문서·남의 문서: 기록을 달지도, 그 문서를 보고 있는 사람에게 알리지도 않는다
-    db.add(ToolCall(session_id=session.id if session else None, document_id=document_id, tool=name, arguments=json_safe(args), ok=not response.is_error, result=None if response.is_error else response.text[:4000], error=response.text[:4000] if response.is_error else None, duration_ms=int((time.monotonic() - started) * 1000)))
+    if document_id is not None or not service.owner:  # 회원의 기록은 문서에 달아야 문서와 함께 지울 수 있다
+        db.add(ToolCall(session_id=session.id if session else None, document_id=document_id, tool=name, arguments=json_safe(args), ok=not response.is_error, result=None if response.is_error else response.text[:4000], error=response.text[:4000] if response.is_error else None, duration_ms=int((time.monotonic() - started) * 1000)))
     db.commit()
     if document_id is not None:
         bus.publish(document_id, "activity", tool=name, actor=actor, ok=not response.is_error, phase="end")

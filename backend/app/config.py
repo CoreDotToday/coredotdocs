@@ -1,5 +1,6 @@
 from typing import Literal
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,8 @@ class Settings(BaseSettings):
     account_base: str = "https://my.core.today"
     account_app_id: str = "docs"
     account_secret: str | None = None
+    # 공개 전 시험: 이 도메인의 확인된 이메일을 가진 회원만 들인다 (예: ["core.today"]). 비우면 모든 회원.
+    member_email_domains: list[str] = []
     # 회원당 한도 (서비스 모드). 새 문서·올리기·그림에만 건다 — 이미 연 문서의 저장은 막지 않는다. 0이면 한도 없음.
     user_max_documents: int = 300
     user_max_storage_mb: int = 2048
@@ -28,6 +31,13 @@ class Settings(BaseSettings):
     user_concurrent_chats: int = 3
     # 이 날수까지의 리비전은 모두 두고, 더 오래된 것은 하루 하나만 남긴다 (서비스 모드, services/retention.py). 0이면 지우지 않는다.
     revision_keep_days: int = 30
+    # 탈퇴한 회원 (서비스 모드, services/departed.py): 문서는 며칠 뒤에 지우고, 부정 이용 기록은 며칠까지 두는가. 조사 중인 회원은 지우지 않는다.
+    departed_keep_days: int = Field(30, ge=1)
+    abuse_record_days: int = Field(365, ge=1)
+    hold_members: list[str] = []
+    # AI 사용료를 고객의 워크스페이스 크레딧에서 낸다 (app/workspaces.py). 워크스페이스별 키를 암호화하는 비밀(Fernet 키).
+    # 비우면 회원이 자기 API 키를 넣는다. 바꾸면 모든 워크스페이스가 다시 연결해야 한다.
+    ai_key_secret: str | None = None
     # 이벤트 스트림 하나의 수명(초, 서비스 모드): 끝나면 화면이 다시 연결하며 로그인·권한을 다시 확인한다
     events_max_seconds: float = 600
     # 로컬 UI의 토큰 없는 도구 호출을 허용할지. 도구 호출 정책이며 전체 API 인증을 제공하지 않는다.
@@ -40,6 +50,13 @@ class Settings(BaseSettings):
     cdt_api_key: str | None = None
     chat_max_rounds: int = 12
     chat_max_tokens: int = 4096
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg3(cls, url: str) -> str:
+        """관리형 DB가 주는 주소(postgres://…)를 그대로 넣어도 우리가 쓰는 드라이버(psycopg 3)로 연다."""
+        scheme, sep, rest = url.partition("://")
+        return f"postgresql+psycopg://{rest}" if sep and scheme in {"postgres", "postgresql"} else url
 
 
 settings = Settings()

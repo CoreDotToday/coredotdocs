@@ -35,7 +35,7 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
-    revisions: Mapped[list["Revision"]] = relationship(back_populates="document", cascade="all, delete-orphan", order_by="Revision.seq")
+    revisions: Mapped[list["Revision"]] = relationship(back_populates="document", cascade="all, delete-orphan", passive_deletes=True, order_by="Revision.seq")  # 지울 때 모든 리비전의 파일을 읽어 오지 않는다
 
 
 class Revision(Base):
@@ -83,6 +83,32 @@ class AiSession(Base):
     document_ids: Mapped[list[str] | None] = mapped_column(JsonType, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AiConnection(Base):
+    """AI 사용료를 내는 워크스페이스와 그 크레딧만 쓰는 게이트웨이 키 (app/workspaces.py). 키는 암호문으로만 둔다."""
+
+    __tablename__ = "ai_connections"
+
+    workspace_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    team_id: Mapped[str] = mapped_column(String(100))
+    key_uid: Mapped[str] = mapped_column(String(100))
+    key_cipher: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class MemberRecord(Base):
+    """회원의 이용·정지·탈퇴 시각 (services/departed.py). 이름·이메일·문서 내용은 두지 않는다."""
+
+    __tablename__ = "member_records"
+
+    member_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    first_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    flagged: Mapped[bool] = mapped_column(Boolean, default=False)  # 조사 대상이었다 (EDITOR_HOLD_MEMBERS)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ToolCall(Base):

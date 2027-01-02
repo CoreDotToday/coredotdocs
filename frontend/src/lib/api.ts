@@ -47,6 +47,11 @@ export type LiveRequest = { id: string; tool: string; args: Record<string, unkno
 export type LiveResult = { ok: boolean; text?: string; code?: string; place?: { section: number; paragraph: number; length: number } | null; blocks?: number[]; count?: number; foreign?: number };
 export type ChatStoredMessage = { seq: number; role: "user" | "assistant"; text: string; tools?: { name: string; ok: boolean; summary: string }[] | null; model?: string | null; created_at: string };
 
+/** AI 사용료를 낼 워크스페이스 (고객용 서비스). enabled가 false면 회원이 자기 API 키를 넣는다 */
+export type AiWorkspaces = { enabled: boolean; items: { id: string; name: string; role_label: string; can_connect: boolean; can_top_up: boolean }[]; selected: string | null; account_url: string };
+/** credits가 null이면 0이 아니라 지금 읽지 못한 것이다 */
+export type WorkspaceStatus = { connected: boolean; credits: number | null; blocked: boolean };
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -87,10 +92,15 @@ export const api = {
   // 키가 있으면 서버가 게이트웨이 단가표로 그 밖의 모델과 단가를 채운다
   /** 설치 글꼴 목록을 서버에 알린다: AI 도구의 글꼴 이름을 가족명으로 맞추고 list_fonts가 답할 수 있게 */
   postFonts: (fonts: { family: string; localized?: string }[]) => apiFetch(`${API_BASE}/api/fonts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fonts }) }).then((r) => json<{ count: number }>(r)),
-  chatModels: (key?: string | null) => apiFetch(`${API_BASE}/api/ai/models`, { cache: "no-store", headers: key ? { "X-CDT-Key": key } : {} }).then((r) => json<{ models: ChatModel[]; default: string; docs: string; pricing?: boolean }>(r)),
+  aiWorkspaces: () => apiFetch(`${API_BASE}/api/ai/workspaces`, { cache: "no-store" }).then((r) => json<AiWorkspaces>(r)),
+  aiWorkspace: (id: string) => apiFetch(`${API_BASE}/api/ai/workspaces/${id}`, { cache: "no-store" }).then((r) => json<WorkspaceStatus>(r)),
+  selectAiWorkspace: (id: string) => apiFetch(`${API_BASE}/api/ai/workspaces/${id}/selected`, { method: "PUT" }).then((r) => json<{ ok: boolean }>(r)),
+  connectAiWorkspace: (id: string) => apiFetch(`${API_BASE}/api/ai/workspaces/${id}/connect`, { method: "POST" }).then((r) => json<WorkspaceStatus>(r)),
+  chatModels: (key?: string | null, workspaceId?: string | null) => apiFetch(`${API_BASE}/api/ai/models${workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : ""}`, { cache: "no-store", headers: key ? { "X-CDT-Key": key } : {} }).then((r) => json<{ models: ChatModel[]; default: string; docs: string; pricing?: boolean }>(r)),
   checkKey: (key: string) => apiFetch(`${API_BASE}/api/ai/key`, { cache: "no-store", headers: { "X-CDT-Key": key } }).then((r) => json<{ ok: boolean; key_hint: string }>(r)),
-  chat: (key: string, body: { document_id: string; model: string; message: string; history?: ChatHistoryItem[]; selection?: string | null }, signal?: AbortSignal) =>
-    apiFetch(`${API_BASE}/api/ai/chat`, { method: "POST", headers: { ...JSON_HEADERS, "X-CDT-Key": key }, body: JSON.stringify(body), signal }),
+  /** 키(회원의 것)나 body.workspace_id(워크스페이스의 크레딧) 가운데 하나로 부른다 */
+  chat: (key: string | null, body: { document_id: string; model: string; message: string; history?: ChatHistoryItem[]; selection?: string | null; workspace_id?: string }, signal?: AbortSignal) =>
+    apiFetch(`${API_BASE}/api/ai/chat`, { method: "POST", headers: { ...JSON_HEADERS, ...(key ? { "X-CDT-Key": key } : {}) }, body: JSON.stringify(body), signal }),
   getBlocks: (id: string) => apiFetch(`${API_BASE}/api/documents/${id}/blocks`, { cache: "no-store" }).then((r) => json<{ revision_seq: number; blocks: Block[] }>(r)),
   getRevisions: (id: string) => apiFetch(`${API_BASE}/api/documents/${id}/revisions`, { cache: "no-store" }).then((r) => json<Revision[]>(r)),
   upload: (file: File | Blob, filename?: string) => {

@@ -1,4 +1,4 @@
-"""앱 내 LLM 채팅. 사용자가 넣은 core.today 키(X-CDT-Key)로 호출하고 서버는 키를 저장하지 않는다."""
+"""앱 내 LLM 채팅. 사용자가 넣은 core.today 키(X-CDT-Key, 저장하지 않는다)나 회원이 고른 워크스페이스의 키(app/workspaces.py)로 호출한다."""
 
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import limits
+from .. import limits, workspaces
 from ..auth import Principal, current_user, service_mode, too_many
 from ..config import settings
 from ..db import SessionLocal, get_db
@@ -120,8 +121,11 @@ def model_catalog(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
 
 
 @router.get("/models")
-def models(x_cdt_key: str | None = Header(default=None)):
-    key = _own_or_default_key(x_cdt_key)
+def models(workspace_id: str | None = None, x_cdt_key: str | None = Header(default=None), db: Session = Depends(get_db), user: Principal = Depends(current_user)):
+    if workspaces.enabled() and user.user_id:
+        key = workspaces.any_key(db, user.user_id, workspace_id) if workspace_id else None
+    else:
+        key = _own_or_default_key(x_cdt_key)
     rows = _pricing_rows(key) if key else None
     return {"models": model_catalog(rows), "default": DEFAULT_MODEL, "docs": "https://console.core.today/docs/llm", "pricing": rows is not None}
 
@@ -148,6 +152,7 @@ class ChatBody(BaseModel):
     model: str = Field(DEFAULT_MODEL, min_length=1, max_length=100, pattern=r"^[A-Za-z0-9._:/-]+$")
     message: str = Field(min_length=1, max_length=20_000)
     history: list[HistoryItem] | None = Field(default=None, max_length=60, description="없으면 서버에 저장된 문서별 대화 기록을 쓴다")
+    workspace_id: str | None = Field(default=None, max_length=64, description="사용료를 낼 워크스페이스 (서비스 모드)")
     selection: str | None = Field(default=None, max_length=6_000, description="사용자가 편집기에서 선택한 글 (있으면 요청이 그 부분에 대한 것이 된다)")
 
 
@@ -171,9 +176,15 @@ def clear_chat_history(document_id: uuid.UUID, db: Session = Depends(get_db), us
     return {"ok": True}
 
 
+def _workspace_key(user_id: str, workspace_id: str) -> str:
+    with SessionLocal() as db:
+        return workspaces.key_for(db, user_id, workspace_id)
+
+
 @router.post("/chat")
 async def chat_stream(body: ChatBody, x_cdt_key: str | None = Header(default=None), user: Principal = Depends(current_user)):
-    api_key = _key(x_cdt_key)
+    billed = workspaces.enabled() and user.user_id is not None
+    api_key = await run_in_threadpool(_workspace_key, user.user_id, body.workspace_id or "") if billed else _key(x_cdt_key)
     try:
         limits.start_chat(user.user_id)
     except limits.RateLimited as e:
@@ -192,7 +203,12 @@ async def chat_stream(body: ChatBody, x_cdt_key: str | None = Header(default=Non
         except NotFound:
             emit("error", {"status": 404, "message": "문서를 찾지 못했습니다."})
         except GatewayError as e:
-            emit("error", {"status": e.status, "message": e.message})
+            if billed and e.status == 401 and workspaces.drop_dead_key(db, body.workspace_id or ""):  # 고객이 콘솔에서 키를 지웠다
+                emit("error", {"status": 409, "code": "AI_NOT_CONNECTED", "message": "AI 연결이 끊겼습니다. 워크스페이스의 소유자나 관리자가 다시 연결하세요."})
+            elif billed and e.status == 402:
+                emit("error", {"status": 402, "code": "NO_CREDITS", "message": "워크스페이스의 크레딧이 부족합니다."})
+            else:
+                emit("error", {"status": e.status, "message": e.message})
         except Exception as e:  # noqa: BLE001  화면에 원인을 보여 준다
             emit("error", {"message": f"채팅 처리 중 오류: {e}"})
         finally:
