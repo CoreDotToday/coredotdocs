@@ -44,6 +44,7 @@
 | `EDITOR_ALLOWED_HOSTS` | `["docs-api.apps.core.today"]` |
 | `EDITOR_DATABASE_URL` | `postgresql+psycopg://…` (PostgreSQL 17, `pg_trgm` 확장을 만들 권한) |
 | `EDITOR_ACCOUNT_SECRET` | `cda_…` — 2027-01-02에 발급했다(저장소에 없다). coredot-account에서 `npm run app:create -- docs "코어닷독스" docs.core.today`를 다시 실행하면 새로 나오고 **이전 것은 즉시 무효**다. 없으면 정지·탈퇴 확인을 하지 않는다 |
+| `EDITOR_MEMBER_EMAIL_DOMAINS` | `["core.today"]` — 공개 전 시험. 확인된 이메일이 이 도메인인 회원만 들인다. 이때는 회원 서버가 답하지 않으면 막는다. 비우면 모든 회원에게 열린다 |
 | `EDITOR_USER_MAX_DOCUMENTS`, `EDITOR_USER_MAX_STORAGE_MB` | 기본 300, 2048. 0은 한도 없음 |
 | `EDITOR_USER_REQUESTS_PER_MINUTE`, `…_CREATES_PER_MINUTE`, `…_CHATS_PER_MINUTE`, `EDITOR_USER_CONCURRENT_CHATS` | 기본 600, 30, 20, 3. 0은 한도 없음 |
 | `EDITOR_REVISION_KEEP_DAYS` | 기본 30. 0은 지우지 않음 |

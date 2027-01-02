@@ -1,5 +1,6 @@
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,8 @@ class Settings(BaseSettings):
     account_base: str = "https://my.core.today"
     account_app_id: str = "docs"
     account_secret: str | None = None
+    # 공개 전 시험: 이 도메인의 확인된 이메일을 가진 회원만 들인다 (예: ["core.today"]). 비우면 모든 회원.
+    member_email_domains: list[str] = []
     # 회원당 한도 (서비스 모드). 새 문서·올리기·그림에만 건다 — 이미 연 문서의 저장은 막지 않는다. 0이면 한도 없음.
     user_max_documents: int = 300
     user_max_storage_mb: int = 2048
@@ -40,6 +43,13 @@ class Settings(BaseSettings):
     cdt_api_key: str | None = None
     chat_max_rounds: int = 12
     chat_max_tokens: int = 4096
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg3(cls, url: str) -> str:
+        """관리형 DB가 주는 주소(postgres://…)를 그대로 넣어도 우리가 쓰는 드라이버(psycopg 3)로 연다."""
+        scheme, sep, rest = url.partition("://")
+        return f"postgresql+psycopg://{rest}" if sep and scheme in {"postgres", "postgresql"} else url
 
 
 settings = Settings()

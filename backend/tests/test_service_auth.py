@@ -304,7 +304,52 @@ def test_member_status_from_account_service(service, monkeypatch, reply, status)
     assert [a for a in asked if a[0] == "touch"] == ([("touch", "user_alice")] if status == 200 else [])
 
 
+class _Reply:
+    def __init__(self, status=200, **member):
+        self.status_code, self._member = status, {"status": "active", "email": "a@core.today", "emailVerified": True, **member}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise accounts.httpx.HTTPStatusError("x", request=None, response=None)
+
+    def json(self):
+        return {"member": self._member}
+
+
+@pytest.mark.parametrize(
+    "reply, status",
+    [
+        pytest.param(_Reply(), 200, id="사내"),
+        pytest.param(_Reply(email="A@CORE.TODAY"), 200, id="대문자"),
+        pytest.param(_Reply(email="a@gmail.com"), 403, id="바깥"),
+        pytest.param(_Reply(email="a@core.today.evil.com"), 403, id="비슷한 도메인"),
+        pytest.param(_Reply(email="core.today"), 403, id="이메일이 아님"),
+        pytest.param(_Reply(emailVerified=False), 403, id="확인하지 않은 이메일"),
+        pytest.param(_Reply(email=None), 403, id="이메일 없음"),
+        pytest.param(_Reply(status="suspended"), 403, id="정지"),
+        pytest.param(_Reply(404), 403, id="원장에 없음"),
+        pytest.param(_Reply(500), 403, id="서버 오류면 막는다"),
+    ],
+)
+def test_before_opening_only_listed_domains_get_in(service, monkeypatch, reply, status):
+    monkeypatch.setattr(settings, "account_secret", "cda_test")
+    monkeypatch.setattr(settings, "member_email_domains", ["core.today"])
+    monkeypatch.setattr(accounts, "_status", {})
+    monkeypatch.setattr(accounts, "_touched", {})
+    monkeypatch.setattr(accounts, "_send_touch", lambda uid: None)
+    monkeypatch.setattr(accounts, "_request", lambda m, p, t: reply)
+    assert service.get("/api/documents", headers=login()).status_code == status
+
+
+def test_managed_database_url_uses_our_driver():
+    for given in ("postgres://u:p@h:5432/d", "postgresql://u:p@h:5432/d", "postgresql+psycopg://u:p@h:5432/d"):
+        assert Settings(_env_file=None, database_url=given).database_url == "postgresql+psycopg://u:p@h:5432/d"
+    assert Settings(_env_file=None, database_url="sqlite:///x.db").database_url == "sqlite:///x.db"
+
+
 def test_service_mode_refuses_to_start_half_configured():
+    with pytest.raises(RuntimeError, match="ACCOUNT_SECRET"):
+        auth.validate_settings(Settings(_env_file=None, auth_mode="clerk", clerk_authorized_parties=[WEB], member_email_domains=["core.today"]))
     with pytest.raises(RuntimeError, match="AUTHORIZED_PARTIES"):
         auth.validate_settings(Settings(_env_file=None, auth_mode="clerk"))
     with pytest.raises(RuntimeError, match="ISSUER"):

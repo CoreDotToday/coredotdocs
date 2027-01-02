@@ -54,6 +54,8 @@ def validate_settings(config: Settings) -> None:
         problems.append("EDITOR_CLERK_ISSUER(https 주소)")
     if not config.clerk_authorized_parties:
         problems.append("EDITOR_CLERK_AUTHORIZED_PARTIES(화면 주소 목록)")
+    if config.member_email_domains and not config.account_secret:
+        problems.append("EDITOR_ACCOUNT_SECRET(EDITOR_MEMBER_EMAIL_DOMAINS로 회원을 가려 받으려면 필요)")
     if problems:
         raise RuntimeError("서비스 모드(EDITOR_AUTH_MODE=clerk)에 필요한 설정이 없습니다: " + ", ".join(problems))
     try:
@@ -134,7 +136,10 @@ def _admit(user_id: str) -> None:
         limits.hit(user_id, "request")
     except limits.RateLimited as e:
         raise too_many(e) from e
-    if not accounts.is_active(user_id):
+    access = accounts.access(user_id)
+    if access == "closed":
+        raise HTTPException(403, {"message": "아직 공개하지 않은 서비스입니다. 지금은 내부 시험 중입니다.", "code": "NOT_OPEN"})
+    if access != "ok":
         raise HTTPException(403, "이용이 정지되었거나 탈퇴한 계정입니다.")
 
 

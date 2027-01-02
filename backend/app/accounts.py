@@ -9,19 +9,21 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from typing import Any, Literal
 
 import httpx
 
 from .config import settings
 
 log = logging.getLogger(__name__)
+Access = Literal["ok", "blocked", "closed"]
 STATUS_TTL_S = 300.0
 RETRY_TTL_S = 30.0  # 읽지 못했을 때 다시 묻기까지
 TOUCH_EVERY_S = 3600.0
 _MAX_TRACKED = 20_000
 
 _lock = threading.Lock()
-_status: dict[str, tuple[bool, float]] = {}  # 회원 → (이용 가능, 이 시각까지 믿는다)
+_status: dict[str, tuple[Access, float]] = {}  # 회원 → (판정, 이 시각까지 믿는다)
 _touched: dict[str, float] = {}
 
 
@@ -29,31 +31,46 @@ def _request(method: str, path: str, timeout: float) -> httpx.Response:
     return httpx.request(method, settings.account_base.rstrip("/") + path, timeout=timeout, headers={"X-App-Id": settings.account_app_id, "Authorization": f"Bearer {settings.account_secret}"})
 
 
-def is_active(user_id: str) -> bool:
+def access(user_id: str) -> Access:
+    """ok: 이용 가능 · blocked: 정지·탈퇴 · closed: 아직 열지 않은 서비스(EDITOR_MEMBER_EMAIL_DOMAINS)의 바깥 회원.
+
+    회원을 가려 받는 동안에는 거꾸로 모르면 막는다: 누구인지 읽지 못한 회원을 들이면 가리는 뜻이 없다.
+    """
     if not settings.account_secret:
-        return True
+        return "ok"
     now = time.monotonic()
     with _lock:
         known = _status.get(user_id)
     if known and known[1] > now:
         return known[0]
-    active, ttl = (known[0] if known else True), RETRY_TTL_S
+    unknown: Access = "closed" if settings.member_email_domains else "ok"
+    result, ttl = (known[0] if known else unknown), RETRY_TTL_S
     try:
         r = _request("GET", f"/api/v1/members/{user_id}", 2.0)
         if r.status_code == 404:
-            active = True
+            result = unknown
         elif r.status_code == 410:
-            active, ttl = False, STATUS_TTL_S
+            result, ttl = "blocked", STATUS_TTL_S
         else:
             r.raise_for_status()
-            active, ttl = r.json()["member"]["status"] == "active", STATUS_TTL_S
+            result, ttl = _judge(r.json()["member"]), STATUS_TTL_S
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
         log.warning("회원 상태를 읽지 못했습니다 (my.core.today): %s", type(e).__name__)
     with _lock:
         if len(_status) > _MAX_TRACKED:
             _status.clear()
-        _status[user_id] = (active, time.monotonic() + ttl)
-    return active
+        _status[user_id] = (result, time.monotonic() + ttl)
+    return result
+
+
+def _judge(member: dict[str, Any]) -> Access:
+    if member["status"] != "active":
+        return "blocked"
+    if settings.member_email_domains:
+        _, at, domain = str(member.get("email") or "").lower().rpartition("@")
+        if member.get("emailVerified") is not True or not at or domain not in {d.lower() for d in settings.member_email_domains}:
+            return "closed"
+    return "ok"
 
 
 def touch(user_id: str) -> None:
