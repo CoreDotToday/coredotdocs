@@ -57,16 +57,18 @@ export class ApiError extends Error {
   }
 }
 
+/** 실패한 응답을 오류로. FastAPI detail은 문자열이거나 {message, code} 객체다 (undo의 409, 한도의 403·429 등) */
+export async function apiError(res: Response): Promise<ApiError> {
+  let detail: unknown = res.statusText;
+  try {
+    detail = (await res.json()).detail ?? detail;
+  } catch {}
+  const obj = detail && typeof detail === "object" ? (detail as { message?: string; code?: string }) : null;
+  return new ApiError(res.status, `${res.status} ${obj?.message ?? String(detail)}`, obj?.code);
+}
+
 async function json<T>(res: Response): Promise<T> {
-  if (!res.ok) {
-    let detail: unknown = res.statusText;
-    try {
-      detail = (await res.json()).detail ?? detail;
-    } catch {}
-    // FastAPI detail은 문자열이거나 {message, code} 객체다 (undo의 409 등)
-    const obj = detail && typeof detail === "object" ? (detail as { message?: string; code?: string }) : null;
-    throw new ApiError(res.status, `${res.status} ${obj?.message ?? String(detail)}`, obj?.code);
-  }
+  if (!res.ok) throw await apiError(res);
   return res.json() as Promise<T>;
 }
 

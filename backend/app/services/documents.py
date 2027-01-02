@@ -6,8 +6,9 @@ import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import delete, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
+from .. import limits
 from ..config import settings
 from ..engine.errors import CommandError, EngineError
 from ..engine.hwpx import HwpxDocument, table_grid
@@ -63,6 +64,13 @@ class DocumentService:
         except NotFound:
             return False
 
+    def throttle_create(self) -> None:
+        """새 파일을 읽어 들이기 전에 부른다 — 파일을 푸는 일이 무겁다."""
+        try:
+            limits.hit(self.owner, "create")
+        except limits.RateLimited as e:
+            raise CommandError(str(e), "RATE_LIMITED") from e
+
     def check_quota(self, adding: int, documents: int = 0) -> None:
         """회원당 한도. 새로 들어오는 것에만 건다: 이미 연 문서의 저장을 막으면 쓰던 글을 잃는다."""
         if self.owner is None:
@@ -89,12 +97,14 @@ class DocumentService:
         return Loaded(doc, rev, load_document(rev.content, doc.filename))
 
     def revisions(self, document_id: uuid.UUID) -> list[Revision]:
+        """목록용. 파일 내용은 읽지 않는다 — 편집할 때마다 불리는데 과거 파일이 모두 딸려 온다."""
         self.get(document_id)
-        return list(self.db.scalars(select(Revision).where(Revision.document_id == document_id).order_by(Revision.seq)))
+        return list(self.db.scalars(select(Revision).options(defer(Revision.content)).where(Revision.document_id == document_id).order_by(Revision.seq)))
 
     # 생성 ------------------------------------------------------------------
 
     def create(self, filename: str, data: bytes, title: str | None = None) -> Document:
+        self.throttle_create()
         # 옛 HWP(.hwp, OLE)는 서버 쪽 rhwp 사이드카(Node)로 HWPX로 바꿔 받는다. 사이드카가 없으면 전처럼 안내한다.
         if data[:4] == b"\xd0\xcf\x11\xe0" or filename.lower().endswith(".hwp"):
             from ..engine import rhwp_node
@@ -116,6 +126,7 @@ class DocumentService:
     def create_blank(self, title: str, markdown: str, fmt: str = "hwpx", actor: str = "user") -> Document:
         from ..engine import commands
 
+        self.throttle_create()
         parsed = create_blank(fmt, title)
         if markdown.strip():
             commands.insert_content(parsed, markdown)
@@ -212,17 +223,24 @@ class DocumentService:
         doc = self.get(document_id)
         head = self.head(doc)
         # 되돌리기 리비전 자체도 리비전이므로, '편집 수'가 아니라 '현재 내용의 출처'를 따라간다.
-        target_seq = self._origin_seq(head) - steps
-        if target_seq < 1:
-            available = self._origin_seq(head) - 1
+        # 번호를 빼서 찾지 않고 남아 있는 리비전을 따라간다: 오래된 리비전은 정리되어 번호가 빌 수 있다 (services/retention.py).
+        origin = self._origin_seq(head)
+        earlier = list(self.db.scalars(select(Revision.seq).where(Revision.document_id == doc.id, Revision.seq < origin).order_by(Revision.seq.desc()).limit(steps)))
+        if len(earlier) < steps:
+            available = len(earlier)
             raise CommandError(f"되돌릴 편집이 {available}개뿐입니다." if available else "되돌릴 편집이 없습니다.", "NOTHING_TO_UNDO")
+        target_seq = earlier[-1]
         if not force:
             # 되돌릴 구간에 사람이 편집기에서 고친 리비전이 끼어 있으면 "AI 것만" 되돌릴 수 없다 (이음오피스 foreignChanges 규칙)
-            foreign = [r.seq for r in self.revisions(doc.id) if target_seq < r.seq <= self._origin_seq(head) and (r.command or {}).get("tool") == "editor"]
+            span = self.db.execute(select(Revision.seq, Revision.command).where(Revision.document_id == doc.id, Revision.seq > target_seq, Revision.seq <= origin).order_by(Revision.seq)).all()
+            foreign = [r.seq for r in span if (r.command or {}).get("tool") == "editor"]
             if foreign:
                 raise CommandError(f"그 뒤에 사용자가 편집기에서 고친 리비전({', '.join(map(str, foreign[:5]))})이 있어 되돌리지 않았습니다. 그것까지 되돌리려면 force: true로 다시 부르세요.", "FOREIGN_CHANGES")
+            if len(span) != origin - target_seq:  # 정리된 리비전에 사람이 고친 것이 있었는지 알 수 없다
+                raise CommandError(f"리비전 {target_seq}과 {origin} 사이의 오래된 기록이 정리되어, 한 단계에 여러 편집이 묶여 있습니다. 사용자가 고친 내용이 있을 수 있어 되돌리지 않았습니다. 그것까지 되돌리려면 force: true로 다시 부르세요.", "FOREIGN_CHANGES")
         target = self.db.scalar(select(Revision).where(Revision.document_id == doc.id, Revision.seq == target_seq))
-        assert target is not None
+        if target is None:  # 고른 뒤에 정리되었다
+            raise CommandError("되돌릴 리비전이 방금 정리되었습니다. 다시 시도하세요.", "STALE_REVISION")
         rev = self._new_revision(doc, target.content, actor=actor, summary=f"{steps}단계 되돌리기 (리비전 {target_seq} 내용으로)", command={"tool": "undo_last_edit", "arguments": {"steps": steps}, "restores_seq": target_seq}, hwpx=load_document(target.content, doc.filename))
         self.db.commit()
         bus.publish(doc.id, "undo", revision_seq=rev.seq, restores_seq=target_seq, steps=steps, actor=actor)

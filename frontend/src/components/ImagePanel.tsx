@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { API_BASE } from "@/lib/api";
+import { API_BASE, apiError } from "@/lib/api";
 import { apiFetch } from "@/lib/auth";
 
 type Img = { image_id: string; filename: string; width: number; height: number };
@@ -38,7 +38,7 @@ export function ImagePanel({ documentId }: { documentId: string }) {
     setStatus("올리는 중…");
     try {
       const res = await apiFetch(`${API_BASE}/api/documents/${documentId}/images`, { method: "POST", body: form });
-      if (!res.ok) throw new Error((await res.json()).detail ?? res.statusText);
+      if (!res.ok) throw await apiError(res);
       setStatus("");
       await refresh();
     } catch (err) {

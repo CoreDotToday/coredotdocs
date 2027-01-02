@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type ChatModel } from "@/lib/api";
+import { api, apiError, type ChatModel } from "@/lib/api";
 import { fmtCredit, modelGroups } from "@/lib/models";
 import { readSse } from "@/lib/sse";
 import { useLocalStorage } from "@/lib/storage";
@@ -132,13 +132,7 @@ export function ChatPanel({ documentId, onChanged, onBeforeSend, onBusy, getSele
       const synced = await onBeforeSend?.(); // 편집기의 아직 올리지 않은 변경을 서버에 먼저 반영한다
       if (synced === false) throw new Error("편집기 내용을 서버가 받아 주지 않아 보내지 않았습니다. 상태 표시의 오류를 확인하세요.");
       const res = await api.chat(storedKey, { document_id: documentId, model, message: text, selection: activeSelection?.text ?? null }, abort.current.signal); // history는 서버 기록을 쓴다
-      if (!res.ok) {
-        let detail = res.statusText;
-        try {
-          detail = (await res.json()).detail ?? detail;
-        } catch {}
-        throw new Error(`${res.status} ${detail}`);
-      }
+      if (!res.ok) throw await apiError(res);
       await readSse(res, (ev) => {
         const data = JSON.parse(ev.data) as Record<string, unknown>;
         switch (ev.event) {
