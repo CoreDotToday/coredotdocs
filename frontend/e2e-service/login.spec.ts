@@ -66,3 +66,21 @@ test("로그인한 회원은 자기 문서를 열어 고치고, 모든 요청에
   await expect(bob.getByText(title)).toHaveCount(0);
   await bob.close();
 });
+
+test("워크스페이스에 AI를 연결하면 그 크레딧으로 채팅하고, API 키를 묻지 않는다", async ({ page, request }) => {
+  const title = `AI 문서 ${Date.now()}`;
+  await request.post(`${API}/api/documents/new`, { headers: as("user_alice"), data: { title, markdown: "첫 문단", format: "hwpx" } });
+  await signedIn(page, "user_alice");
+  await page.goto("/");
+  await page.getByRole("list", { name: "앱 문서 목록" }).getByRole("button", { name: title, exact: true }).click();
+  await expect(page.getByTestId("studio-host")).toHaveAttribute("data-ready", "1", { timeout: 60_000 });
+  const panel = page.getByRole("region", { name: "AI 채팅" });
+  if (!(await panel.isVisible())) await page.getByRole("button", { name: /AI/ }).first().click();
+  await panel.getByRole("button", { name: "AI 연결하기" }).click();
+  await expect(panel.getByText("‘디자인팀’ 워크스페이스의 크레딧에서 차감됩니다")).toBeVisible();
+  await expect(panel.getByLabel("core.today API 키")).toHaveCount(0);
+  await panel.getByLabel("AI에게 보낼 글").fill("안녕");
+  await panel.getByRole("button", { name: "보내기" }).click();
+  await expect(panel.getByText(/^답입니다/)).toBeVisible();
+  await page.screenshot({ path: "test-results-workspace-ai.png" });
+});

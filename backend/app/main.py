@@ -7,12 +7,12 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import __version__
-from .api import live, chat, documents, fonts, tools
+from .api import live, chat, documents, fonts, tools, workspaces
 from .auth import current_user, service_mode, validate_settings
 from .config import settings
 from .db import init_db
 from .request_security import LocalRequestMiddleware
-from .services import retention
+from .services import departed, retention
 from .services.events import bus
 
 
@@ -21,10 +21,14 @@ async def lifespan(app: FastAPI):
     validate_settings(settings)
     init_db()
     bus.loop = asyncio.get_running_loop()
-    pruning = asyncio.create_task(retention.loop()) if service_mode() and settings.revision_keep_days > 0 else None
+    daily = []
+    if service_mode() and settings.revision_keep_days > 0:
+        daily.append(asyncio.create_task(retention.loop()))
+    if service_mode() and settings.account_secret:
+        daily.append(asyncio.create_task(departed.loop()))
     yield
-    if pruning:
-        pruning.cancel()
+    for task in daily:
+        task.cancel()
 
 
 app = FastAPI(title="코어닷독스", version=__version__, lifespan=lifespan, **({"docs_url": None, "redoc_url": None, "openapi_url": None} if service_mode() else {}))
@@ -34,6 +38,7 @@ app.add_middleware(LocalRequestMiddleware, config=settings)
 _login = [Depends(current_user)]
 app.include_router(documents.router, dependencies=_login)
 app.include_router(tools.router)
+app.include_router(workspaces.router, dependencies=_login)
 app.include_router(chat.router, dependencies=_login)
 app.include_router(live.router, dependencies=_login)
 app.include_router(fonts.router, dependencies=_login)

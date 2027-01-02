@@ -27,8 +27,8 @@ _status: dict[str, tuple[Access, float]] = {}  # 회원 → (판정, 이 시각�
 _touched: dict[str, float] = {}
 
 
-def _request(method: str, path: str, timeout: float) -> httpx.Response:
-    return httpx.request(method, settings.account_base.rstrip("/") + path, timeout=timeout, headers={"X-App-Id": settings.account_app_id, "Authorization": f"Bearer {settings.account_secret}"})
+def _request(method: str, path: str, timeout: float, body: dict[str, Any] | None = None) -> httpx.Response:
+    return httpx.request(method, settings.account_base.rstrip("/") + path, timeout=timeout, json=body, headers={"X-App-Id": settings.account_app_id, "Authorization": f"Bearer {settings.account_secret}"})
 
 
 def access(user_id: str) -> Access:
@@ -88,6 +88,14 @@ def touch(user_id: str) -> None:
 
 
 def _send_touch(user_id: str) -> None:
+    from .db import SessionLocal
+    from .services import departed
+
+    try:
+        with SessionLocal() as db:
+            departed.seen(db, user_id)
+    except Exception as e:  # noqa: BLE001  기록이 안 되어도 이용은 막지 않는다
+        log.warning("이용 시각을 적지 못했습니다: %s", type(e).__name__)
     try:
         _request("POST", f"/api/v1/members/{user_id}/touch", 1.5).raise_for_status()
     except httpx.HTTPError as e:

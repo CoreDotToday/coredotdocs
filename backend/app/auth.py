@@ -56,6 +56,17 @@ def validate_settings(config: Settings) -> None:
         problems.append("EDITOR_CLERK_AUTHORIZED_PARTIES(화면 주소 목록)")
     if config.member_email_domains and not config.account_secret:
         problems.append("EDITOR_ACCOUNT_SECRET(EDITOR_MEMBER_EMAIL_DOMAINS로 회원을 가려 받으려면 필요)")
+    if config.ai_key_secret:
+        if not config.account_secret:
+            problems.append("EDITOR_ACCOUNT_SECRET(AI 사용료를 워크스페이스에서 내려면 필요)")
+        try:
+            from cryptography.fernet import Fernet
+
+            Fernet(config.ai_key_secret.encode())
+        except ImportError:
+            pass  # 아래에서 service extra를 안내한다
+        except ValueError:
+            problems.append("EDITOR_AI_KEY_SECRET(Fernet 키 형식이어야 합니다)")
     if problems:
         raise RuntimeError("서비스 모드(EDITOR_AUTH_MODE=clerk)에 필요한 설정이 없습니다: " + ", ".join(problems))
     try:

@@ -5,6 +5,7 @@ import { api, apiError, type ChatModel } from "@/lib/api";
 import { fmtCredit, modelGroups } from "@/lib/models";
 import { readSse } from "@/lib/sse";
 import { useLocalStorage } from "@/lib/storage";
+import { useWorkspaceAi, WorkspaceBar } from "./WorkspaceAi";
 
 type Message =
   | { kind: "user"; text: string }
@@ -16,7 +17,7 @@ type Message =
 
 const KEY_DOCS = "https://console.core.today";
 
-/** 앱 안에서 LLM(core.today 게이트웨이)과 대화하며 문서를 고친다. 키는 브라우저(localStorage)에만 둔다. */
+/** 앱 안에서 LLM(core.today 게이트웨이)과 대화하며 문서를 고친다. 로컬판의 키는 브라우저(localStorage)에만 두고, 고객용 서비스는 워크스페이스의 크레딧을 쓴다. */
 export type SelectionPreview = { text: string; segments: number } | null;
 
 export function ChatPanel({ documentId, onChanged, onBeforeSend, onBusy, getSelection }: { documentId: string; onChanged: () => void; onBeforeSend?: () => unknown; onBusy?: (busy: boolean) => void; getSelection?: () => Promise<SelectionPreview> }) {
@@ -34,11 +35,15 @@ export function ChatPanel({ documentId, onChanged, onBeforeSend, onBusy, getSele
   const abort = useRef<AbortController | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const model = storedModel ?? defaultModel;
+  const ai = useWorkspaceAi();
+  const workspaceId = ai.enabled && ai.status?.connected ? ai.current?.id : undefined;
+  const key = ai.enabled === false ? storedKey : null;
+  const ready = !!(key || workspaceId);
 
   useEffect(() => {
     let alive = true;
     api
-      .chatModels(storedKey)
+      .chatModels(key, workspaceId)
       .then((r) => {
         if (!alive) return;
         setModels(r.models);
@@ -48,7 +53,7 @@ export function ChatPanel({ documentId, onChanged, onBeforeSend, onBusy, getSele
     return () => {
       alive = false;
     };
-  }, [storedKey]);
+  }, [key, workspaceId]);
   const groups = useMemo(() => modelGroups(models), [models]);
   const current = models.find((m) => m.id === model);
 
@@ -122,7 +127,7 @@ export function ChatPanel({ documentId, onChanged, onBeforeSend, onBusy, getSele
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const text = input.trim();
-    if (!text || !storedKey || busy) return;
+    if (!text || !ready || busy) return;
     setMessages((prev) => [...prev, { kind: "user", text }]);
     setInput("");
     setBusy(true);
@@ -131,7 +136,7 @@ export function ChatPanel({ documentId, onChanged, onBeforeSend, onBusy, getSele
     try {
       const synced = await onBeforeSend?.(); // 편집기의 아직 올리지 않은 변경을 서버에 먼저 반영한다
       if (synced === false) throw new Error("편집기 내용을 서버가 받아 주지 않아 보내지 않았습니다. 상태 표시의 오류를 확인하세요.");
-      const res = await api.chat(storedKey, { document_id: documentId, model, message: text, selection: activeSelection?.text ?? null }, abort.current.signal); // history는 서버 기록을 쓴다
+      const res = await api.chat(key, { document_id: documentId, model, message: text, selection: activeSelection?.text ?? null, ...(workspaceId ? { workspace_id: workspaceId } : {}) }, abort.current.signal); // history는 서버 기록을 쓴다
       if (!res.ok) throw await apiError(res);
       await readSse(res, (ev) => {
         const data = JSON.parse(ev.data) as Record<string, unknown>;
@@ -165,6 +170,7 @@ export function ChatPanel({ documentId, onChanged, onBeforeSend, onBusy, getSele
       setBusy(false);
       onBusy?.(false);
       abort.current = null;
+      if (workspaceId) void ai.refresh(); // 남은 크레딧, 그 사이 끊긴 연결
     }
   }
 
@@ -179,7 +185,8 @@ export function ChatPanel({ documentId, onChanged, onBeforeSend, onBusy, getSele
           </button>
         </div>
       )}
-      {!storedKey ? (
+      {ai.enabled !== false && <WorkspaceBar ai={ai} busy={busy} />}
+      {ai.enabled !== false && !ready ? null : !ready ? (
         <form onSubmit={saveKey} className="tool-form">
           <p className="muted">
             <a href={KEY_DOCS} target="_blank" rel="noreferrer">
@@ -215,9 +222,11 @@ export function ChatPanel({ documentId, onChanged, onBeforeSend, onBusy, getSele
             <button type="button" className="link" onClick={clearHistory} disabled={busy || messages.length === 0}>
               새 대화
             </button>
-            <button type="button" className="link" onClick={clearKey}>
-              키 지우기
-            </button>
+            {key && (
+              <button type="button" className="link" onClick={clearKey}>
+                키 지우기
+              </button>
+            )}
           </div>
           {current && (
             <p className="muted chat-model-info">
