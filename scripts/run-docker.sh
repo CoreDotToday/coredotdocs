@@ -11,7 +11,7 @@ API_URL="${API_URL:-http://localhost:8000}"
 up() {
   docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
   docker build -t hwpx-editor-backend ./backend
-  docker build --build-arg "NEXT_PUBLIC_API_URL=$API_URL" -t hwpx-editor-frontend ./frontend
+  docker build --build-arg "NEXT_PUBLIC_API_URL=$API_URL" -f frontend/Dockerfile -t hwpx-editor-frontend .
   docker rm -f hwpx-backend hwpx-frontend >/dev/null 2>&1 || true
   if ! docker ps -a --format '{{.Names}}' | grep -qx hwpx-db; then
     docker run -d --name hwpx-db --network "$NET" -v hwpx-pgdata:/var/lib/postgresql/data \

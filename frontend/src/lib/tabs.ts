@@ -2,6 +2,7 @@
 // 화면 상태는 브라우저(localStorage)에 두고, 문서 내용은 서버 문서(id)와 디스크 파일(path)에 있다.
 import { useSyncExternalStore } from "react";
 import type { DocFormat } from "./api";
+import { scopedKey } from "./auth";
 
 export type Tab = { id: string; title: string; filename: string; format: DocFormat; path?: string; dirty: boolean };
 export type RecentEntry = { id: string; title: string; filename: string; format: DocFormat; path?: string; at: number };
@@ -61,7 +62,7 @@ function load(): WorkspaceState {
   if (loaded) return state;
   loaded = true;
   try {
-    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(KEY);
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(scopedKey(KEY));
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
       state = {
@@ -81,7 +82,7 @@ function load(): WorkspaceState {
 function set(next: WorkspaceState) {
   state = next;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ tabs: next.tabs, activeId: next.activeId, recent: next.recent, aiOpen: next.aiOpen }));
+    localStorage.setItem(scopedKey(KEY), JSON.stringify({ tabs: next.tabs, activeId: next.activeId, recent: next.recent, aiOpen: next.aiOpen }));
   } catch {}
   listeners.forEach((l) => l());
 }
@@ -104,7 +105,7 @@ export const workspace = {
     loaded = false;
     state = EMPTY;
     try {
-      localStorage.removeItem(KEY);
+      localStorage.removeItem(scopedKey(KEY));
     } catch {}
     listeners.forEach((l) => l());
   },

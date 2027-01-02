@@ -87,6 +87,7 @@ coredotdocs 앱(또는 웹 서버)이 떠 있으면 MCP 서버 `coredotdocs`가 
 | `CELL_NOT_EMPTY` | 글이 있는 칸에 쓰려 함 (아무 칸도 바뀌지 않음) | 사용자가 바꾸라고 했으면 overwrite: true |
 | `STALE_REVISION` | expected_revision 뒤에 문서가 바뀜 | read_document로 다시 읽고 새 리비전으로 다시 부르기 |
 | `FOREIGN_CHANGES` | 되돌릴 구간에 사용자가 편집기에서 고친 리비전이 있음 | 사용자에게 묻고 force: true |
+| `QUOTA_EXCEEDED` | 회원의 문서 수·저장 공간 한도를 넘음 (고객용 서비스) | 다시 부르지 말고 쓰지 않는 문서를 지워 달라고 알리기 |
 | `NOTHING_TO_UNDO` | 되돌릴 편집이 없음 | — |
 | `UNEXPECTED_CHANGE` | 도구가 의도하지 않은 구조 변화를 만들어 적용하지 않음 | 범위를 좁혀 다시 시도 |
 | `INVALID_ARGUMENT` | 입력이 스키마나 문서 상태와 맞지 않음, 모르는 도구 | 메시지의 안내대로 고쳐 다시 부르기 |

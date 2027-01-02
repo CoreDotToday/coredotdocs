@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from .. import fonts as registry
+from ..auth import service_mode
 
 router = APIRouter(prefix="/api/fonts", tags=["fonts"])
 
@@ -19,6 +20,8 @@ class FontsBody(BaseModel):
 
 @router.post("")
 def set_fonts(body: FontsBody):
+    if service_mode():  # 목록은 서버에 하나뿐이다: 한 회원의 설치 글꼴이 다른 회원의 AI 편집에 섞이지 않게 받지 않는다
+        return {"count": 0}
     n = registry.set_fonts([registry.Font(f.family, f.localized) for f in body.fonts])
     return {"count": n}
 

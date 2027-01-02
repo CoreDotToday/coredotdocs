@@ -19,6 +19,7 @@ frontend/out/
 frontend/*.tsbuildinfo
 frontend/next-env.d.ts
 frontend/test-results/
+frontend/test-results-service-tokens.json
 frontend/playwright-report/
 # npm @rhwp/core에서 복사한 WASM, 자체 빌드한 rhwp-studio (frontend/scripts/)
 frontend/public/rhwp/

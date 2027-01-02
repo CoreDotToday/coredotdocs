@@ -14,10 +14,15 @@ dependencies = [
     "uvicorn[standard]>=0.54.0",
 ]
 
+[project.optional-dependencies]
+# 고객용 서비스(EDITOR_AUTH_MODE=clerk)만 쓴다. 데스크톱 묶음에는 넣지 않는다.
+service = ["pyjwt[crypto]>=2.10"]
+
 [dependency-groups]
 dev = [
     "hypothesis>=6.100",
     "pyinstaller>=6.22.3",
+    "pyjwt[crypto]>=2.10", # 서비스 모드 시험용 (service extra와 같은 것). 데스크톱 묶음에서는 --exclude-module로 뺀다
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "python-docx>=1.2.0",

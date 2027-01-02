@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   // Document images are rendered directly by the editors. The desktop never
   // needs Next's HTTP image optimizer or its native sharp/libvips dependency.
   images: { unoptimized: true },
+  // 다른 사이트가 편집기를 틀(iframe)에 넣어 누르게 하지 못한다. 한글 편집기(/rhwp)는 같은 출처라 그대로 된다
+  headers: async () => [{ source: "/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self'" }, { key: "X-Content-Type-Options", value: "nosniff" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] }],
   outputFileTracingExcludes: {
     "/*": ["node_modules/sharp/**/*", "node_modules/@img/**/*", "node_modules/.pnpm/sharp@*/**/*", "node_modules/.pnpm/@img+sharp*/**/*"],
   },

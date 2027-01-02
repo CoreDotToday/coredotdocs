@@ -51,7 +51,7 @@ try {
         # Desktop uses SQLite. Keep SQLAlchemy's PG types used by shared models,
         # but do not redistribute the optional native PostgreSQL drivers.
         '--exclude-module', 'psycopg', '--exclude-module', 'psycopg_binary', '--exclude-module', 'psycopg_c',
-        '--exclude-module', 'psycopg2', '--exclude-module', 'psycopg2cffi', '--exclude-module', 'asyncpg', '--exclude-module', 'pg8000',
+        '--exclude-module', 'psycopg2', '--exclude-module', 'psycopg2cffi', '--exclude-module', 'asyncpg', '--exclude-module', 'pg8000', '--exclude-module', 'jwt', '--exclude-module', 'cryptography',
         '--add-data', 'app/engine/rhwp_convert.mjs:app/engine',
         'desktop_entry.py'
     )

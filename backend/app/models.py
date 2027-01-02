@@ -22,6 +22,8 @@ class Document(Base):
     __tablename__ = "documents"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # 서비스 모드의 주인(Clerk userId). 로컬 모드에서는 비어 있다. 인덱스는 db._add_owner_columns가 만든다
+    owner_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     title: Mapped[str] = mapped_column(String(300))
     filename: Mapped[str] = mapped_column(String(300))
     format: Mapped[str] = mapped_column(String(10), default="hwpx")
@@ -74,6 +76,7 @@ class AiSession(Base):
     __tablename__ = "ai_sessions"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # 토큰을 발급한 회원 (서비스 모드)
     name: Mapped[str] = mapped_column(String(100))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     # 문서 ID 문자열 목록 (JSON). None이면 모든 문서.

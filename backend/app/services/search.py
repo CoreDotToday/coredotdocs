@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..engine.search import CONTEXT, find_ranges
 from ..engine.textrules import slice_keeping_pairs
 from ..models import BlockIndex, Document
+from .documents import assert_owner
 
 MAX_ROWS = 2_000
 
@@ -35,8 +36,9 @@ def _like_pattern(query: str) -> str:
     return f"%{escaped}%"
 
 
-def search(db: Session, query: str, document_ids: list[uuid.UUID] | None = None, limit: int = 50) -> tuple[list[SearchHit], bool]:
-    """(hits, truncated). document_ids=None이면 모든 문서."""
+def search(db: Session, query: str, document_ids: list[uuid.UUID] | None = None, limit: int = 50, owner: str | None = None) -> tuple[list[SearchHit], bool]:
+    """(hits, truncated). document_ids=None이면 주인의 모든 문서 (로컬 모드에서는 모든 문서)."""
+    assert_owner(owner)
     if not query:
         return [], False
     stmt = (
@@ -46,6 +48,8 @@ def search(db: Session, query: str, document_ids: list[uuid.UUID] | None = None,
         .order_by(Document.updated_at.desc(), BlockIndex.block_no, BlockIndex.row_no, BlockIndex.col_no)
         .limit(MAX_ROWS + 1)
     )
+    if owner is not None:
+        stmt = stmt.where(Document.owner_id == owner)
     if document_ids is not None:
         stmt = stmt.where(BlockIndex.document_id.in_(document_ids))
     rows = db.execute(stmt).all()

@@ -8,6 +8,7 @@ import { useShell } from "@/lib/shell";
 import type { FormatSource } from "@/lib/format-source";
 import { studioFormatSource, type RhwpEditor } from "@/lib/studio";
 import { api } from "@/lib/api";
+import { openEvents } from "@/lib/events";
 import { useWorkspace, type Tab } from "@/lib/tabs";
 import { AiSidebar } from "./AiSidebar";
 import { DocxEditor } from "./DocxEditor";
@@ -51,7 +52,6 @@ export function DocumentView({ tab, active }: { tab: Tab; active: boolean }) {
   // 탭마다 열어 두면 모든 요청이 줄을 선다. 다시 보일 때는 서버 머리를 읽어 따라잡는다(그 사이의 편집).
   useEffect(() => {
     if (!active) return;
-    const source = new EventSource(api.eventsUrl(tab.id));
     let open = true;
     // 따라잡기: 연결될 때마다(처음·재연결) 서버 머리를 읽어, 안 보이던/끊겼던 사이의 편집을 한 번 다시 읽는다
     const catchUp = () =>
@@ -62,7 +62,7 @@ export function DocumentView({ tab, active }: { tab: Tab; active: boolean }) {
           setLastEvent((prev) => (prev?.revision_seq === d.revision_seq ? prev : { type: "edit", document_id: tab.id, revision_seq: d.revision_seq, summary: "따라잡기" }));
         })
         .catch(() => {});
-    const handle = (e: MessageEvent) => {
+    const handle = (e: { data: string }) => {
       const event = JSON.parse(e.data) as EditorEvent;
       if (event.type === "live-request") {
         onLiveRequest.current?.(event); // 편집기로 바로 — lastEvent를 거치면 진행 중인 다시 읽기를 끊는다
@@ -84,11 +84,10 @@ export function DocumentView({ tab, active }: { tab: Tab; active: boolean }) {
         }
       }
     };
-    for (const kind of ["ready", "edit", "undo", "activity", "live-request"]) source.addEventListener(kind, handle as EventListener);
-    source.onerror = () => setConnected(false);
+    const closeEvents = openEvents(tab.id, handle, () => setConnected(false));
     return () => {
       open = false;
-      source.close();
+      closeEvents();
       setConnected(false);
     };
   }, [tab.id, active]);

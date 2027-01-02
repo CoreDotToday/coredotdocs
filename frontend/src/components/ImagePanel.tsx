@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api";
+import { apiFetch } from "@/lib/auth";
 
 type Img = { image_id: string; filename: string; width: number; height: number };
 
@@ -11,14 +12,14 @@ export function ImagePanel({ documentId }: { documentId: string }) {
 
   async function refresh() {
     try {
-      const res = await fetch(`${API_BASE}/api/documents/${documentId}/images`, { cache: "no-store" });
+      const res = await apiFetch(`${API_BASE}/api/documents/${documentId}/images`, { cache: "no-store" });
       if (res.ok) setImages(await res.json());
     } catch {}
   }
 
   useEffect(() => {
     let alive = true;
-    fetch(`${API_BASE}/api/documents/${documentId}/images`, { cache: "no-store" })
+    apiFetch(`${API_BASE}/api/documents/${documentId}/images`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : []))
       .then((data: Img[]) => {
         if (alive) setImages(data);
@@ -36,7 +37,7 @@ export function ImagePanel({ documentId }: { documentId: string }) {
     form.append("file", file);
     setStatus("올리는 중…");
     try {
-      const res = await fetch(`${API_BASE}/api/documents/${documentId}/images`, { method: "POST", body: form });
+      const res = await apiFetch(`${API_BASE}/api/documents/${documentId}/images`, { method: "POST", body: form });
       if (!res.ok) throw new Error((await res.json()).detail ?? res.statusText);
       setStatus("");
       await refresh();

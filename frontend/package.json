@@ -10,6 +10,7 @@
     "test": "node scripts/sync-genoffice.mjs && vitest run",
     "typecheck": "node scripts/sync-genoffice.mjs && tsc --noEmit",
     "test:e2e": "playwright test",
+    "test:e2e:service": "playwright test -c playwright.service.config.ts",
     "rhwp:copy": "node scripts/copy-rhwp.mjs",
     "studio:fetch": "RHWP_STUDIO_SOURCE=mirror node scripts/rhwp-studio.mjs --force",
     "studio:build": "node scripts/rhwp-studio.mjs --force",
@@ -17,6 +18,8 @@
     "test:genoffice": "vitest run --config vitest.genoffice.config.ts && vitest run --config vitest.truths.config.ts"
   },
   "dependencies": {
+    "@clerk/localizations": "^4.30.0",
+    "@clerk/react": "^6.22.4",
     "@rhwp/core": "0.8.7",
     "@rhwp/editor": "0.8.7",
     "@tiptap/core": "3.31.0",

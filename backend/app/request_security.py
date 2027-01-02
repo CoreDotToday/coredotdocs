@@ -31,6 +31,9 @@ class LocalRequestMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        if scope["path"] == "/api/health":  # 배포 플랫폼의 상태 확인은 파드 IP를 Host로 쓴다. 내용이 없는 응답이라 열어 둔다
+            await self.app(scope, receive, send)
+            return
         headers = Headers(scope=scope)
         hosts = headers.getlist("host")
         authority = _authority(hosts[0]) if len(hosts) == 1 else None

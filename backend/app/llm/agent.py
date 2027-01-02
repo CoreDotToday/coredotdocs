@@ -116,8 +116,8 @@ def _append(db: Session, document_id: uuid.UUID, role: str, text: str, tools: li
 CHAT_TOOLS = [t for t in registry.TOOLS if t["name"] not in ("create_document", "list_documents")]  # 채팅은 문서 하나에 묶인다
 
 
-def run_chat(db: Session, *, document_id: uuid.UUID, model: str, api_key: str, history: list[dict[str, str]] | None, message: str, emit: Emit, transport: Transport | None = None, max_rounds: int | None = None, persist: bool = True, stop: threading.Event | None = None, selection: str | None = None) -> str:
-    service = DocumentService(db)
+def run_chat(db: Session, *, document_id: uuid.UUID, model: str, api_key: str, history: list[dict[str, str]] | None, message: str, emit: Emit, transport: Transport | None = None, max_rounds: int | None = None, persist: bool = True, stop: threading.Event | None = None, selection: str | None = None, owner: str | None = None) -> str:
+    service = DocumentService(db, owner)
     loaded = service.load(document_id)
     document = loaded.document
     message = sanitize_message(message)
@@ -143,6 +143,7 @@ def run_chat(db: Session, *, document_id: uuid.UUID, model: str, api_key: str, h
         if stop is not None and stop.is_set():
             emit("error", {"message": "중단했습니다."})
             return final
+        db.commit()  # 모델의 답을 기다리는 동안 DB 연결을 쥐고 있지 않는다
         reply: Reply = chat(model=model, system=system, turns=turns, tools=CHAT_TOOLS, api_key=api_key, transport=transport)
         usage["input_tokens"] += reply.usage.get("input_tokens", 0)
         usage["output_tokens"] += reply.usage.get("output_tokens", 0)
@@ -175,7 +176,7 @@ def run_chat(db: Session, *, document_id: uuid.UUID, model: str, api_key: str, h
                 return final
             args = _scoped_arguments(call.name, call.arguments, document_id)
             emit("tool_call", {"id": call.id, "name": call.name, "arguments": args})
-            result = run_tool(db, call.name, args, session, "ai")
+            result = run_tool(db, call.name, args, session, "ai", owner=owner)
             emit("tool_result", {"id": call.id, "name": call.name, "ok": not result.is_error, "text": result.text[:RESULT_PREVIEW]})
             turns.append(Turn("tool", result.text, tool_call_id=call.id, name=call.name, is_error=result.is_error))
             tool_log.append({"name": call.name, "ok": not result.is_error, "summary": result.text.split("\n")[0][:200]})

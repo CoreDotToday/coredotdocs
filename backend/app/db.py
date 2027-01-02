@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import settings
@@ -25,7 +25,7 @@ def make_engine(url: str):
             cur.close()
 
         return eng
-    return create_engine(url, pool_pre_ping=True, future=True)
+    return create_engine(url, pool_pre_ping=True, future=True, pool_size=20, max_overflow=20)
 
 
 engine = make_engine(settings.database_url)
@@ -37,6 +37,7 @@ def init_db() -> None:
     from . import models  # noqa: F401  모델 등록
 
     Base.metadata.create_all(engine)
+    _add_owner_columns()
     if engine.dialect.name != "postgresql":
         return  # SQLite: ILIKE는 lower(text) LIKE로 동작하고 trigram 인덱스는 없다 (문서 수가 적은 데스크톱 용도)
     with engine.begin() as conn:
@@ -48,6 +49,16 @@ def init_db() -> None:
         kind = conn.execute(text("SELECT data_type FROM information_schema.columns WHERE table_name='ai_sessions' AND column_name='document_ids'")).scalar()
         if kind == "ARRAY":
             conn.execute(text("ALTER TABLE ai_sessions ALTER COLUMN document_ids TYPE jsonb USING to_jsonb(document_ids)"))
+
+
+def _add_owner_columns() -> None:
+    """1.1.0까지 만든 DB에 소유자 열을 더한다 (create_all은 있는 표를 고치지 않는다). 데스크톱의 SQLite 파일에도 필요하다."""
+    for table in ("documents", "ai_sessions"):
+        if "owner_id" not in {c["name"] for c in inspect(engine).get_columns(table)}:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN owner_id VARCHAR(64)"))
+        with engine.begin() as conn:
+            conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_owner_id ON {table} (owner_id)"))
 
 
 def get_db() -> Iterator[Session]:
