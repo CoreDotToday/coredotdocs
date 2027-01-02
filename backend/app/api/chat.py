@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..auth import Principal, current_user, service_mode
+from .. import limits
+from ..auth import Principal, current_user, service_mode, too_many
 from ..config import settings
 from ..db import SessionLocal, get_db
 from ..models import ChatMessage
@@ -173,6 +174,10 @@ def clear_chat_history(document_id: uuid.UUID, db: Session = Depends(get_db), us
 @router.post("/chat")
 async def chat_stream(body: ChatBody, x_cdt_key: str | None = Header(default=None), user: Principal = Depends(current_user)):
     api_key = _key(x_cdt_key)
+    try:
+        limits.start_chat(user.user_id)
+    except limits.RateLimited as e:
+        raise too_many(e) from e
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
     stop = threading.Event()  # 화면의 "중단"(연결 끊김)이 루프를 멈춘다
@@ -192,6 +197,7 @@ async def chat_stream(body: ChatBody, x_cdt_key: str | None = Header(default=Non
             emit("error", {"message": f"채팅 처리 중 오류: {e}"})
         finally:
             db.close()
+            limits.end_chat(user.user_id)
             loop.call_soon_threadsafe(queue.put_nowait, None)
 
     loop.run_in_executor(None, work)

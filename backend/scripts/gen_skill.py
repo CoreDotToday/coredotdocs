@@ -27,6 +27,7 @@ ERROR_CODES = [
     ("CELL_NOT_EMPTY", "글이 있는 칸에 쓰려 함 (아무 칸도 바뀌지 않음)", "사용자가 바꾸라고 했으면 overwrite: true"),
     ("STALE_REVISION", "expected_revision 뒤에 문서가 바뀜", "read_document로 다시 읽고 새 리비전으로 다시 부르기"),
     ("FOREIGN_CHANGES", "되돌릴 구간에 사용자가 편집기에서 고친 리비전이 있음", "사용자에게 묻고 force: true"),
+    ("RATE_LIMITED", "1분 동안 새 문서·그림을 너무 많이 만듦 (고객용 서비스)", "알려 준 시간만큼 기다렸다가 한 번만 다시 부르기"),
     ("QUOTA_EXCEEDED", "회원의 문서 수·저장 공간 한도를 넘음 (고객용 서비스)", "다시 부르지 말고 쓰지 않는 문서를 지워 달라고 알리기"),
     ("NOTHING_TO_UNDO", "되돌릴 편집이 없음", "—"),
     ("UNEXPECTED_CHANGE", "도구가 의도하지 않은 구조 변화를 만들어 적용하지 않음", "범위를 좁혀 다시 시도"),

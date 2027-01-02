@@ -12,6 +12,7 @@ from .auth import current_user, service_mode, validate_settings
 from .config import settings
 from .db import init_db
 from .request_security import LocalRequestMiddleware
+from .services import retention
 from .services.events import bus
 
 
@@ -20,7 +21,10 @@ async def lifespan(app: FastAPI):
     validate_settings(settings)
     init_db()
     bus.loop = asyncio.get_running_loop()
+    pruning = asyncio.create_task(retention.loop()) if service_mode() and settings.revision_keep_days > 0 else None
     yield
+    if pruning:
+        pruning.cancel()
 
 
 app = FastAPI(title="코어닷독스", version=__version__, lifespan=lifespan, **({"docs_url": None, "redoc_url": None, "openapi_url": None} if service_mode() else {}))

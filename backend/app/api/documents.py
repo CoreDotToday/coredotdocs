@@ -32,6 +32,8 @@ def _service(db: Session = Depends(get_db), user: Principal = Depends(current_us
 def _command_error(e: CommandError, status: int) -> HTTPException:
     if e.code == "QUOTA_EXCEEDED":
         return HTTPException(403, {"message": str(e), "code": e.code})
+    if e.code == "RATE_LIMITED":
+        return HTTPException(429, {"message": str(e), "code": e.code})
     return HTTPException(status, str(e))
 
 
@@ -245,6 +247,10 @@ def create_new(body: CreateBody, service: DocumentService = Depends(_service)):
 @router.post("/{document_id}/images", status_code=201)
 async def upload_image(document_id: uuid.UUID, file: UploadFile = File(...), service: DocumentService = Depends(_service)):
     _doc_or_404(service, document_id)
+    try:
+        service.throttle_create()
+    except CommandError as e:
+        raise _command_error(e, 422)
     data = await read_upload(file, MAX_IMAGE_BYTES, "그림은 10MB까지 올릴 수 있습니다.")
     info = image_info(data)
     if info is None:

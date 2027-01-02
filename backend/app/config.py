@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     # 회원당 한도 (서비스 모드). 새 문서·올리기·그림에만 건다 — 이미 연 문서의 저장은 막지 않는다. 0이면 한도 없음.
     user_max_documents: int = 300
     user_max_storage_mb: int = 2048
+    # 회원당 1분 한도 (app/limits.py). create는 새 문서·올리기·그림, chat은 AI 채팅 보내기. 0이면 한도 없음.
+    user_requests_per_minute: int = 600
+    user_creates_per_minute: int = 30
+    user_chats_per_minute: int = 20
+    user_concurrent_chats: int = 3
+    # 이 날수까지의 리비전은 모두 두고, 더 오래된 것은 하루 하나만 남긴다 (서비스 모드, services/retention.py). 0이면 지우지 않는다.
+    revision_keep_days: int = 30
     # 이벤트 스트림 하나의 수명(초, 서비스 모드): 끝나면 화면이 다시 연결하며 로그인·권한을 다시 확인한다
     events_max_seconds: float = 600
     # 로컬 UI의 토큰 없는 도구 호출을 허용할지. 도구 호출 정책이며 전체 API 인증을 제공하지 않는다.

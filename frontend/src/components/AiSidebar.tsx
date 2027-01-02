@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AgentBridge } from "@/lib/agent-plugin";
 import { api, serverDate, type Revision } from "@/lib/api";
+import { session } from "@/lib/auth";
 import type { EditorEvent } from "@/lib/format";
 import type { RhwpEditor } from "@/lib/studio";
 import { useShell } from "@/lib/shell";
@@ -114,14 +115,14 @@ export function AiSidebar({ tab, events, revision, onBusy }: { tab: Tab; events:
                 한 단계 되돌리기
               </button>
             </div>
-            <p className="muted">편집기에서 고친 내용과 AI의 편집이 모두 리비전으로 남습니다. 되돌리면 과거 내용이 새 리비전으로 복제됩니다.</p>
+            <p className="muted">편집기에서 고친 내용과 AI의 편집이 모두 리비전으로 남습니다. 되돌리면 과거 내용이 새 리비전으로 복제됩니다.{session.userId() && " 30일이 지난 리비전은 하루에 마지막 하나만 남깁니다."}</p>
             <ol className="revisions">
               {revisions
                 .slice()
                 .reverse()
                 .map((r) => (
                   <li key={r.seq}>
-                    <b>{r.seq}</b> <span className={`tag ${r.actor}`}>{r.actor}</span> {r.summary} <span className="muted small">{serverDate(r.created_at).toLocaleTimeString("ko-KR")}</span>
+                    <b>{r.seq}</b> <span className={`tag ${r.actor}`}>{r.actor}</span> {r.summary} <span className="muted small">{serverDate(r.created_at).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })}</span>
                   </li>
                 ))}
             </ol>

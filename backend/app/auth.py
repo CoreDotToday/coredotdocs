@@ -21,7 +21,7 @@ import httpx
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
-from . import accounts
+from . import accounts, limits
 from .config import Settings, settings
 from .db import get_db
 from .models import AiSession
@@ -124,7 +124,16 @@ def verify_session_token(token: str) -> str:
     return sub
 
 
-def _require_active(user_id: str) -> None:
+def too_many(e: limits.RateLimited) -> HTTPException:
+    return HTTPException(429, {"message": str(e), "code": "RATE_LIMITED"}, headers={"Retry-After": str(e.retry_after)})
+
+
+def _admit(user_id: str) -> None:
+    """신원이 확인된 회원을 들여보낼지: 요청 수, 정지·탈퇴."""
+    try:
+        limits.hit(user_id, "request")
+    except limits.RateLimited as e:
+        raise too_many(e) from e
     if not accounts.is_active(user_id):
         raise HTTPException(403, "이용이 정지되었거나 탈퇴한 계정입니다.")
 
@@ -137,7 +146,7 @@ def current_user(authorization: str | None = Header(default=None)) -> Principal:
     if scheme.lower() != "bearer" or not token.strip():
         raise HTTPException(401, "로그인이 필요합니다.")
     user_id = verify_session_token(token.strip())
-    _require_active(user_id)
+    _admit(user_id)
     accounts.touch(user_id)
     return Principal(user_id)
 
@@ -155,7 +164,7 @@ def tool_caller(authorization: str | None = Header(default=None), x_ai_token: st
         if session is None or (service_mode() and session.owner_id is None):
             raise HTTPException(401, "AI 세션 토큰이 올바르지 않습니다.")
         if service_mode():
-            _require_active(session.owner_id)  # type: ignore[arg-type]
+            _admit(session.owner_id)  # type: ignore[arg-type]
             return ToolCaller(session.owner_id, session)
         return ToolCaller(None, session)
     if service_mode():
