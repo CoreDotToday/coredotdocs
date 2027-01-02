@@ -15,12 +15,13 @@ from sqlalchemy.orm import Session
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..auth import Principal, current_user, service_mode
 from ..config import settings
 from ..db import SessionLocal, get_db
 from ..models import ChatMessage
 from ..llm.agent import load_history, run_chat
 from ..llm.gateway import GatewayError, check_key, fetch_pricing
-from ..services.documents import NotFound
+from ..services.documents import DocumentService, NotFound
 from ..services.events import bus
 
 router = APIRouter(prefix="/api/ai", tags=["chat"])
@@ -58,8 +59,13 @@ MODELS: list[dict[str, Any]] = [
 DEFAULT_MODEL = "claude-sonnet-5-5"
 
 
+def _own_or_default_key(header: str | None) -> str:
+    """사용자가 넣은 키. 서버의 대체 키는 로컬 개발용이다 — 서비스 모드에서 쓰면 모든 회원의 사용료를 우리가 낸다."""
+    return (header or "").strip() or ("" if service_mode() else settings.cdt_api_key or "")
+
+
 def _key(header: str | None) -> str:
-    key = (header or "").strip() or (settings.cdt_api_key or "")
+    key = _own_or_default_key(header)
     if not key:
         raise HTTPException(401, "core.today API 키(X-CDT-Key)가 필요합니다. 화면에서 키를 넣으세요.")
     return key
@@ -114,7 +120,7 @@ def model_catalog(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
 
 @router.get("/models")
 def models(x_cdt_key: str | None = Header(default=None)):
-    key = (x_cdt_key or "").strip() or (settings.cdt_api_key or "")
+    key = _own_or_default_key(x_cdt_key)
     rows = _pricing_rows(key) if key else None
     return {"models": model_catalog(rows), "default": DEFAULT_MODEL, "docs": "https://console.core.today/docs/llm", "pricing": rows is not None}
 
@@ -144,21 +150,28 @@ class ChatBody(BaseModel):
     selection: str | None = Field(default=None, max_length=6_000, description="사용자가 편집기에서 선택한 글 (있으면 요청이 그 부분에 대한 것이 된다)")
 
 
+def _check_doc(document_id: uuid.UUID, db: Session, user: Principal) -> None:
+    if not DocumentService(db, user.user_id).visible(document_id):
+        raise HTTPException(404, "문서를 찾지 못했습니다.")
+
+
 @router.get("/chat/{document_id}/history")
-def chat_history(document_id: uuid.UUID, db: Session = Depends(get_db)):
+def chat_history(document_id: uuid.UUID, db: Session = Depends(get_db), user: Principal = Depends(current_user)):
+    _check_doc(document_id, db, user)
     rows = load_history(db, document_id, limit=200)
     return {"messages": [{"seq": m.seq, "role": m.role, "text": m.text, "tools": m.tools, "model": m.model, "created_at": m.created_at.isoformat()} for m in rows]}
 
 
 @router.delete("/chat/{document_id}/history")
-def clear_chat_history(document_id: uuid.UUID, db: Session = Depends(get_db)):
+def clear_chat_history(document_id: uuid.UUID, db: Session = Depends(get_db), user: Principal = Depends(current_user)):
+    _check_doc(document_id, db, user)
     db.execute(delete(ChatMessage).where(ChatMessage.document_id == document_id))
     db.commit()
     return {"ok": True}
 
 
 @router.post("/chat")
-async def chat_stream(body: ChatBody, x_cdt_key: str | None = Header(default=None)):
+async def chat_stream(body: ChatBody, x_cdt_key: str | None = Header(default=None), user: Principal = Depends(current_user)):
     api_key = _key(x_cdt_key)
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
@@ -170,7 +183,7 @@ async def chat_stream(body: ChatBody, x_cdt_key: str | None = Header(default=Non
     def work() -> None:
         db = SessionLocal()
         try:
-            run_chat(db, document_id=body.document_id, model=body.model, api_key=api_key, history=None if body.history is None else [h.model_dump() for h in body.history], message=body.message, emit=emit, stop=stop, selection=body.selection)
+            run_chat(db, document_id=body.document_id, model=body.model, api_key=api_key, history=None if body.history is None else [h.model_dump() for h in body.history], message=body.message, emit=emit, stop=stop, selection=body.selection, owner=user.user_id)
         except NotFound:
             emit("error", {"status": 404, "message": "문서를 찾지 못했습니다."})
         except GatewayError as e:

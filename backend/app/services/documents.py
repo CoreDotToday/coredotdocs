@@ -8,16 +8,23 @@ from dataclasses import dataclass
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..engine.errors import CommandError, EngineError
 from ..engine.hwpx import HwpxDocument, table_grid
 from ..engine.loader import create_blank, detect_format, load_document, same_package_content
 from ..engine.preview import drop_docx_thumbnail
-from ..models import BlockIndex, Document, Revision
+from ..models import Asset, BlockIndex, Document, Revision, ToolCall
 from .events import bus
 
 
 class NotFound(Exception):
     pass
+
+
+def assert_owner(owner: str | None) -> None:
+    """서비스 모드에서 소유자 없이 문서를 읽으려는 코드는 버그다: 모든 문서를 여는 대신 실패한다."""
+    if owner is None and settings.auth_mode != "local":
+        raise RuntimeError("서비스 모드에서 소유자 없이 문서를 다루려 했습니다.")
 
 
 @dataclass
@@ -28,19 +35,47 @@ class Loaded:
 
 
 class DocumentService:
-    def __init__(self, db: Session):
+    """owner가 있으면 그 회원의 문서만 보인다 — 남의 문서는 없는 문서와 같다(NotFound). None은 로컬 모드(모든 문서)."""
+
+    def __init__(self, db: Session, owner: str | None = None):
+        assert_owner(owner)
         self.db = db
+        self.owner = owner
 
     # 조회 ------------------------------------------------------------------
 
-    def list(self) -> list[Document]:
-        return list(self.db.scalars(select(Document).order_by(Document.updated_at.desc())))
+    def list(self) -> list[tuple[Document, int]]:
+        """(문서, 머리 리비전 번호). 번호만 읽는다 — 리비전 행을 읽으면 목록을 볼 때마다 모든 문서의 파일이 딸려 온다."""
+        stmt = select(Document, Revision.seq).join(Revision, Revision.id == Document.head_revision_id).order_by(Document.updated_at.desc())
+        if self.owner is not None:
+            stmt = stmt.where(Document.owner_id == self.owner)
+        return [(d, seq) for d, seq in self.db.execute(stmt)]
 
     def get(self, document_id: uuid.UUID) -> Document:
         doc = self.db.get(Document, document_id)
-        if doc is None:
+        if doc is None or (self.owner is not None and doc.owner_id != self.owner):
             raise NotFound(str(document_id))
         return doc
+
+    def visible(self, document_id: uuid.UUID | None) -> bool:
+        try:
+            return document_id is not None and self.get(document_id) is not None
+        except NotFound:
+            return False
+
+    def check_quota(self, adding: int, documents: int = 0) -> None:
+        """회원당 한도. 새로 들어오는 것에만 건다: 이미 연 문서의 저장을 막으면 쓰던 글을 잃는다."""
+        if self.owner is None:
+            return
+        if documents and settings.user_max_documents:
+            have = self.db.scalar(select(func.count()).select_from(Document).where(Document.owner_id == self.owner)) or 0
+            if have + documents > settings.user_max_documents:
+                raise CommandError(f"문서는 {settings.user_max_documents}개까지 둘 수 있습니다. 쓰지 않는 문서를 지운 뒤 다시 시도하세요.", "QUOTA_EXCEEDED")
+        if settings.user_max_storage_mb:
+            mine = select(Document.id).where(Document.owner_id == self.owner)
+            used = sum(self.db.scalar(select(func.coalesce(func.sum(func.length(col)), 0)).where(table.document_id.in_(mine))) or 0 for table, col in ((Revision, Revision.content), (Asset, Asset.data)))
+            if used + adding > settings.user_max_storage_mb * 1024 * 1024:
+                raise CommandError(f"저장 공간 {settings.user_max_storage_mb / 1024:g}GB를 다 썼습니다. 쓰지 않는 문서를 지운 뒤 다시 시도하세요.", "QUOTA_EXCEEDED")
 
     def head(self, document: Document) -> Revision:
         rev = self.db.get(Revision, document.head_revision_id) if document.head_revision_id else None
@@ -70,7 +105,8 @@ class DocumentService:
                 filename = filename[:-4] + ".hwpx" if filename.lower().endswith(".hwp") else filename
         fmt = detect_format(data, filename)
         parsed = load_document(data, filename)  # 형식 검증 (EngineError)
-        doc = Document(title=title or _title_from(filename), filename=filename, format=fmt)
+        self.check_quota(len(data), documents=1)
+        doc = Document(owner_id=self.owner, title=title or _title_from(filename), filename=filename, format=fmt)
         self.db.add(doc)
         self.db.flush()
         self._new_revision(doc, data, actor="user", summary="업로드", command=None, hwpx=parsed)
@@ -85,7 +121,8 @@ class DocumentService:
             commands.insert_content(parsed, markdown)
         data = parsed.to_bytes()
         safe = "".join(ch for ch in title if ch not in '\\/:*?"<>|').strip()[:80] or "새 문서"
-        doc = Document(title=title[:300], filename=f"{safe}.{fmt}", format=fmt)
+        self.check_quota(len(data), documents=1)
+        doc = Document(owner_id=self.owner, title=title[:300], filename=f"{safe}.{fmt}", format=fmt)
         self.db.add(doc)
         self.db.flush()
         self._new_revision(doc, data, actor=actor, summary="새 문서", command={"tool": "create_document", "arguments": {"title": title, "format": fmt}}, hwpx=load_document(data, doc.filename))
@@ -93,7 +130,10 @@ class DocumentService:
         return doc
 
     def delete(self, document_id: uuid.UUID) -> None:
+        """문서와 그 문서에서 나온 것을 모두 지운다: 리비전·검색 인덱스·채팅은 외래 키로, 올린 그림과 도구 기록(문서 글이 들어 있다)은 여기서."""
         doc = self.get(document_id)
+        self.db.execute(delete(Asset).where(Asset.document_id == doc.id))
+        self.db.execute(delete(ToolCall).where(ToolCall.document_id == doc.id))
         self.db.delete(doc)
         self.db.commit()
 

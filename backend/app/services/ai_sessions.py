@@ -14,9 +14,9 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(db: Session, name: str, document_ids: list[uuid.UUID] | None = None) -> tuple[AiSession, str]:
+def create_session(db: Session, name: str, document_ids: list[uuid.UUID] | None = None, owner: str | None = None) -> tuple[AiSession, str]:
     token = secrets.token_urlsafe(32)
-    session = AiSession(name=name[:100], token_hash=_hash(token), document_ids=None if document_ids is None else [str(d) for d in document_ids])
+    session = AiSession(owner_id=owner, name=name[:100], token_hash=_hash(token), document_ids=None if document_ids is None else [str(d) for d in document_ids])
     db.add(session)
     db.commit()
     return session, token

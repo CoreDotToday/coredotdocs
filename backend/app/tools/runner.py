@@ -81,8 +81,9 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return None
 
 
-def run_tool(db: Session, name: str, arguments: Any, session: AiSession | None, actor: str) -> ToolResponse:
+def run_tool(db: Session, name: str, arguments: Any, session: AiSession | None, actor: str, owner: str | None = None) -> ToolResponse:
     started = time.monotonic()
+    service = DocumentService(db, owner)
     if name not in registry.tool_names():
         return ToolResponse(f"오류[INVALID_ARGUMENT] 알 수 없는 도구: {name}", True)
     error = registry.validate(name, arguments if arguments is not None else {})
@@ -90,11 +91,11 @@ def run_tool(db: Session, name: str, arguments: Any, session: AiSession | None, 
         return ToolResponse(f"오류[INVALID_ARGUMENT] 도구 인자를 확인하세요. {error}", True)
     args = dict(arguments or {})
     document_id = _uuid(args.get("document_id"))
-    if document_id is not None and name not in READ_TOOLS and allowed(session, document_id):
+    if document_id is not None and name not in READ_TOOLS and allowed(session, document_id) and service.visible(document_id):
         # 화면이 "AI가 … 중" 알림을 띄울 수 있게 편집 도구는 시작도 알린다 (권한 밖 문서의 구독자에게는 알리지 않는다)
         bus.publish(document_id, "activity", tool=name, actor=actor, phase="start")
     try:
-        response, document_id = _dispatch(db, name, args, document_id, session, actor)
+        response, document_id = _dispatch(db, service, name, args, document_id, session, actor)
     except NotFound:
         response = ToolResponse(f"오류[TARGET_NOT_FOUND] 문서를 찾지 못했습니다: {args.get('document_id')}. list_documents로 확인하세요.", True)
     except CommandError as e:
@@ -102,6 +103,8 @@ def run_tool(db: Session, name: str, arguments: Any, session: AiSession | None, 
     except (EngineError, ValueError) as e:
         response = ToolResponse(f"오류[INVALID_ARGUMENT] {e}", True)
     response.text = cap_output(response.text, name)
+    if not service.visible(document_id):
+        document_id = None  # 없는 문서·남의 문서: 기록을 달지도, 그 문서를 보고 있는 사람에게 알리지도 않는다
     db.add(ToolCall(session_id=session.id if session else None, document_id=document_id, tool=name, arguments=json_safe(args), ok=not response.is_error, result=None if response.is_error else response.text[:4000], error=response.text[:4000] if response.is_error else None, duration_ms=int((time.monotonic() - started) * 1000)))
     db.commit()
     if document_id is not None:
@@ -109,8 +112,7 @@ def run_tool(db: Session, name: str, arguments: Any, session: AiSession | None, 
     return response
 
 
-def _dispatch(db: Session, name: str, args: dict, document_id: uuid.UUID | None, session: AiSession | None, actor: str) -> tuple[ToolResponse, uuid.UUID | None]:
-    service = DocumentService(db)
+def _dispatch(db: Session, service: DocumentService, name: str, args: dict, document_id: uuid.UUID | None, session: AiSession | None, actor: str) -> tuple[ToolResponse, uuid.UUID | None]:
     scope = None if session is None or session.document_ids is None else [uuid.UUID(d) for d in session.document_ids]
     font_note: str | None = None
     if isinstance(args.get("font"), str):
@@ -127,10 +129,10 @@ def _dispatch(db: Session, name: str, args: dict, document_id: uuid.UUID | None,
         head = f"설치된 글꼴 {total}개" + (f" 중 {len(rows)}개 (query로 좁히세요)" if total > len(rows) else "") + " — font 인자에는 가족명(앞의 영문 이름)을 쓴다:"
         return ToolResponse(head + "\n" + "\n".join(lines)), None
     if name == "list_documents":
-        docs = [d for d in service.list() if allowed(session, d.id)]
+        docs = [(d, seq) for d, seq in service.list() if allowed(session, d.id)]
         if not docs:
             return ToolResponse("다룰 수 있는 문서가 없습니다. 웹 화면에서 올리거나 create_document로 만드세요."), None
-        lines = [f"- {d.id}  '{d.title}'  [{d.format}]  (리비전 {service.head(d).seq}, {d.updated_at:%Y-%m-%d %H:%M})" for d in docs]
+        lines = [f"- {d.id}  '{d.title}'  [{d.format}]  (리비전 {seq}, {d.updated_at:%Y-%m-%d %H:%M})" for d, seq in docs]
         return ToolResponse("\n".join(lines)), None
 
     if name == "create_document":
@@ -143,7 +145,7 @@ def _dispatch(db: Session, name: str, args: dict, document_id: uuid.UUID | None,
         return ToolResponse(f"새 문서를 만들었습니다: {doc.id} ('{doc.title}', {fmt}). read_document로 확인하세요."), doc.id
 
     if name == "find_text" and document_id is None:
-        hits, truncated = search(db, args["query"], scope, limit=50)
+        hits, truncated = search(db, args["query"], scope, limit=50, owner=service.owner)
         if not hits:
             return ToolResponse(f"'{args['query'][:40]}'을(를) 어느 문서에서도 찾지 못했습니다."), None
         lines, current = [], None
@@ -235,7 +237,7 @@ def _dispatch(db: Session, name: str, args: dict, document_id: uuid.UUID | None,
         result = commands.insert_table(doc, args["rows"], args.get("after"), args.get("header", True))
     elif name == "insert_image":
         asset = db.get(Asset, _uuid(args["image_id"]))
-        if asset is None:
+        if asset is None or (service.owner is not None and not service.visible(asset.document_id)):  # 그림 번호를 알아도 남의 그림은 넣지 못한다
             raise CommandError(f"그림을 찾지 못했습니다: {args['image_id']}. 화면에서 그림을 먼저 올리세요.", "TARGET_NOT_FOUND")
         result = commands.insert_image(doc, asset.data, args.get("after"), args.get("width_mm"), args.get("align", "center"))
     elif name == "fill_fields":

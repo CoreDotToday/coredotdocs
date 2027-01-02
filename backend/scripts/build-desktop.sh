@@ -31,6 +31,7 @@ uv run --frozen pyinstaller --noconfirm --clean --onedir --name editor-server \
   --collect-all jsonschema --collect-all jsonschema_specifications --collect-submodules sqlalchemy.dialects.sqlite \
   --exclude-module psycopg --exclude-module psycopg_binary --exclude-module psycopg_c \
   --exclude-module psycopg2 --exclude-module psycopg2cffi --exclude-module asyncpg --exclude-module pg8000 \
+  --exclude-module jwt --exclude-module cryptography \
   --add-data 'app/engine/rhwp_convert.mjs:app/engine' \
   desktop_entry.py
 uv run --frozen python ../desktop/scripts/collect-python-licenses.py --write

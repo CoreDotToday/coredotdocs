@@ -9,24 +9,26 @@ from typing import Any
 import anyio
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
 
+from ..auth import Principal, current_user
 from ..config import settings
-from ..db import get_db
-from ..services.documents import DocumentService, NotFound
+from ..db import SessionLocal
+from ..services.documents import DocumentService
 from ..services.live import POLL_WAIT_S, live
 from ..uploads import read_upload
 
-router = APIRouter(prefix="/api/documents/{document_id}/live", tags=["live"])
 _POLL_LIMITER = anyio.CapacityLimiter(200)  # 롱폴은 기본 스레드풀(40)을 잡아먹지 않게 따로 센다
 MAX_RESULT_JSON = 64 * 1024
 
 
-def _check_doc(document_id: uuid.UUID, db: Session) -> None:
-    try:
-        DocumentService(db).get(document_id)
-    except NotFound:
-        raise HTTPException(404, "문서를 찾지 못했습니다.")
+def _check_doc(document_id: uuid.UUID, user: Principal = Depends(current_user)) -> None:
+    """모든 라이브 경로가 거친다: 세션 id를 알아도 남의 문서의 편집 요청을 읽거나 결과를 넣지 못한다. 롱폴이 DB 연결을 쥐지 않게 따로 연다."""
+    with SessionLocal() as db:
+        if not DocumentService(db, user.user_id).visible(document_id):
+            raise HTTPException(404, "문서를 찾지 못했습니다.")
+
+
+router = APIRouter(prefix="/api/documents/{document_id}/live", tags=["live"], dependencies=[Depends(_check_doc)])
 
 
 class RegisterBody(BaseModel):
@@ -34,8 +36,7 @@ class RegisterBody(BaseModel):
 
 
 @router.post("", status_code=201)
-def register(document_id: uuid.UUID, body: RegisterBody, db: Session = Depends(get_db)):
-    _check_doc(document_id, db)
+def register(document_id: uuid.UUID, body: RegisterBody):
     s = live.register(document_id, body.client)
     return {"session_id": s.id, "poll_wait_s": POLL_WAIT_S}
 

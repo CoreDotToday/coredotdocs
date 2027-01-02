@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
@@ -8,6 +9,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from ..auth import Principal, current_user, service_mode
 from ..config import settings
 from ..db import get_db
 from ..engine import commands
@@ -23,8 +25,14 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 
-def _service(db: Session = Depends(get_db)) -> DocumentService:
-    return DocumentService(db)
+def _service(db: Session = Depends(get_db), user: Principal = Depends(current_user)) -> DocumentService:
+    return DocumentService(db, user.user_id)
+
+
+def _command_error(e: CommandError, status: int) -> HTTPException:
+    if e.code == "QUOTA_EXCEEDED":
+        return HTTPException(403, {"message": str(e), "code": e.code})
+    return HTTPException(status, str(e))
 
 
 def _doc_or_404(service: DocumentService, document_id: uuid.UUID):
@@ -41,17 +49,15 @@ async def upload(file: UploadFile = File(...), service: DocumentService = Depend
         doc = service.create(file.filename or "문서.hwpx", data)
     except EngineError as e:
         raise HTTPException(422, str(e))
+    except CommandError as e:
+        raise _command_error(e, 422)
     loaded = service.load(doc.id)
     return {"id": str(doc.id), "title": doc.title, "format": doc.format, "block_count": len(loaded.hwpx.blocks()), "revision_seq": loaded.revision.seq}
 
 
 @router.get("")
 def list_documents(service: DocumentService = Depends(_service)):
-    out = []
-    for d in service.list():
-        rev = service.head(d)
-        out.append({"id": str(d.id), "title": d.title, "filename": d.filename, "format": d.format, "revision_seq": rev.seq, "updated_at": d.updated_at.isoformat()})
-    return out
+    return [{"id": str(d.id), "title": d.title, "filename": d.filename, "format": d.format, "revision_seq": seq, "updated_at": d.updated_at.isoformat()} for d, seq in service.list()]
 
 
 @router.get("/{document_id}")
@@ -195,13 +201,18 @@ def undo(document_id: uuid.UUID, body: UndoBody, service: DocumentService = Depe
 
 @router.get("/{document_id}/events")
 async def events(document_id: uuid.UUID, service: DocumentService = Depends(_service)):
-    _doc_or_404(service, document_id)
+    try:
+        service.get(document_id)
+    except NotFound:
+        raise HTTPException(404, "문서를 찾지 못했습니다.")
+    service.db.close()  # 스트림이 열려 있는 동안 DB 연결을 쥐고 있지 않는다 (보는 사람 수만큼 연결이 묶인다)
     queue = bus.subscribe(document_id)
+    deadline = time.monotonic() + settings.events_max_seconds if service_mode() else None
 
     async def stream():
         try:
             yield bus.format_sse({"type": "ready", "document_id": str(document_id)})
-            while True:
+            while deadline is None or time.monotonic() < deadline:
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=15)
                 except asyncio.TimeoutError:
@@ -224,8 +235,10 @@ class CreateBody(BaseModel):
 def create_new(body: CreateBody, service: DocumentService = Depends(_service)):
     try:
         doc = service.create_blank(body.title, body.markdown, body.format, actor="user")
-    except (EngineError, CommandError) as e:
+    except EngineError as e:
         raise HTTPException(422, str(e))
+    except CommandError as e:
+        raise _command_error(e, 422)
     return {"id": str(doc.id), "title": doc.title, "format": doc.format}
 
 
@@ -236,6 +249,10 @@ async def upload_image(document_id: uuid.UUID, file: UploadFile = File(...), ser
     info = image_info(data)
     if info is None:
         raise HTTPException(422, "PNG·JPEG·GIF·BMP 그림만 올릴 수 있습니다.")
+    try:
+        service.check_quota(len(data))
+    except CommandError as e:
+        raise _command_error(e, 422)
     asset = Asset(document_id=document_id, filename=file.filename or f"image.{info.ext}", media_type=info.media_type, width=info.width, height=info.height, data=data)
     service.db.add(asset)
     service.db.commit()

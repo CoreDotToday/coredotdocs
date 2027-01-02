@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +10,19 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     # DNS rebinding 방지. Docker 내부 서비스 이름은 배포 설정에서 명시적으로 추가한다.
     allowed_hosts: list[str] = ["localhost", "127.0.0.1", "::1"]
+    # local: 로그인 없음 (데스크톱 앱·내 컴퓨터 웹판). clerk: 고객용 서비스 — 모든 API가 로그인을 요구하고 문서는 주인만 본다 (app/auth.py)
+    auth_mode: Literal["local", "clerk"] = "local"
+    clerk_issuer: str = "https://clerk.core.today"
+    clerk_authorized_parties: list[str] = []  # 세션 토큰의 azp로 받아 줄 화면 주소 (예: ["https://docs.core.today"])
+    # 코어닷 계정(my.core.today): 회원 정지·탈퇴 확인과 이용 보고. 비밀이 없으면 하지 않는다.
+    account_base: str = "https://my.core.today"
+    account_app_id: str = "docs"
+    account_secret: str | None = None
+    # 회원당 한도 (서비스 모드). 새 문서·올리기·그림에만 건다 — 이미 연 문서의 저장은 막지 않는다. 0이면 한도 없음.
+    user_max_documents: int = 300
+    user_max_storage_mb: int = 2048
+    # 이벤트 스트림 하나의 수명(초, 서비스 모드): 끝나면 화면이 다시 연결하며 로그인·권한을 다시 확인한다
+    events_max_seconds: float = 600
     # 로컬 UI의 토큰 없는 도구 호출을 허용할지. 도구 호출 정책이며 전체 API 인증을 제공하지 않는다.
     allow_anonymous_tools: bool = True
     output_limit: int = 24_000
