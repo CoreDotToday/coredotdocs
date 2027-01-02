@@ -85,3 +85,8 @@ jobs:
         working-directory: frontend
         env:
           EDITOR_DATABASE_URL: postgresql+psycopg://coredotdocs:coredotdocs@127.0.0.1:5441/coredotdocs
+      # 로그인이 있는 서비스 모드 (docs/05-service.md)
+      - run: pnpm test:e2e:service
+        working-directory: frontend
+        env:
+          EDITOR_DATABASE_URL: postgresql+psycopg://coredotdocs:coredotdocs@127.0.0.1:5441/coredotdocs

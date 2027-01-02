@@ -3,6 +3,7 @@
 // 탭이 하나도 없을 때의 시작 화면: 열기·새 문서·최근 문서·이 앱의 문서·AI 연결.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, serverDate, type DocFormat, type DocumentSummary } from "@/lib/api";
+import { session } from "@/lib/auth";
 import { isDesktop } from "@/lib/desktop";
 import { useShell } from "@/lib/shell";
 import { readableTitle, useWorkspace, workspace } from "@/lib/tabs";
@@ -90,7 +91,8 @@ const icons = {
 export function StartScreen() {
   const shell = useShell();
   const ws = useWorkspace();
-  const [library, setLibrary] = useState<DocumentSummary[]>([]);
+  const [loaded, setLoaded] = useState<DocumentSummary[] | null>(null); // null: 아직 못 받았다 — "문서가 없다"고 말하지 않는다
+  const library = loaded ?? [];
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -101,7 +103,7 @@ export function StartScreen() {
 
   async function refresh() {
     try {
-      setLibrary(await api.listDocuments());
+      setLoaded(await api.listDocuments());
       setError("");
     } catch (err) {
       setError(`백엔드에 연결하지 못했습니다: ${String(err)}`);
@@ -216,7 +218,8 @@ export function StartScreen() {
               {library.length > 0 && <input type="search" className="library-search" placeholder="제목으로 찾기" aria-label="문서 제목으로 찾기" value={query} onChange={(e) => setQuery(e.target.value)} />}
             </div>
             {error && <p className="library-empty is-error">{error}</p>}
-            {!error && library.length === 0 && <p className="library-empty">아직 문서가 없습니다. 문서를 열거나 새로 만들면 여기에 남습니다.</p>}
+            {!error && !loaded && <p className="library-empty">문서 목록을 불러오는 중…</p>}
+            {!error && loaded?.length === 0 && <p className="library-empty">아직 문서가 없습니다. 문서를 열거나 새로 만들면 여기에 남습니다.</p>}
             {!error && library.length > 0 && matched.length === 0 && <p className="library-empty">‘{query}’와 맞는 문서가 없습니다.</p>}
             <ul className="doc-list" aria-label="앱 문서 목록">
               {shown.map((d) => (
@@ -249,7 +252,7 @@ export function StartScreen() {
                 {icons.spark} AI 연결
               </h2>
               <p className="muted">
-                문서 화면의 <b>AI 패널</b>에 core.today API 키(cdt_…)를 넣으면 Claude·GPT·Gemini와 대화하며 고칠 수 있습니다. 외부 AI 앱은 MCP로 이 편집기의 도구(읽기·편집·표·서식)를 씁니다.
+                문서 화면의 <b>AI 패널</b>에 core.today API 키(cdt_…)를 넣으면 Claude·GPT·Gemini와 대화하며 고칠 수 있습니다.{!session.userId() && " 외부 AI 앱은 MCP로 이 편집기의 도구(읽기·편집·표·서식)를 씁니다."}
               </p>
               {desktop ? (
                 <div className="ai-buttons">
@@ -264,7 +267,7 @@ export function StartScreen() {
                   </button>
                   {aiMessage && <span className="muted small">{aiMessage}</span>}
                 </div>
-              ) : (
+              ) : session.userId() ? null : ( // 서비스: 연결 프로그램(app.mcp_stdio)이 저장소 안에 있어 고객이 쓸 수 없다
                 <div className="ai-buttons">
                   <button type="button" onClick={async () => setToken((await api.createSession("AI 클라이언트")).token)}>
                     AI 세션 토큰 발급 <span aria-hidden="true">→</span>

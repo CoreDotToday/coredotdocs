@@ -87,6 +87,12 @@ body.is-darwin .tabbar { padding-left: 84px; }
 .tab-close:hover { color: var(--error); }
 .tab-new { background: none; color: var(--muted); font-size: 1.2rem; padding: 0 10px; align-self: center; }
 .tab-home { background: none; color: var(--muted); align-self: center; }
+.tab-account { display: inline-flex; align-items: center; align-self: center; padding: 0 8px 4px; min-width: 44px; }
+/* 로그인 화면 (고객용 서비스) */
+.gate { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 32px 16px; background: var(--bg); }
+.gate-head { text-align: center; }
+.gate-head h1 { margin: 0 0 6px; font-size: 1.9rem; }
+.gate-head p { margin: 0; color: var(--muted); }
 .spacer { flex: 1; }
 
 /* 문서 화면 ---------------------------------------------------------------- */

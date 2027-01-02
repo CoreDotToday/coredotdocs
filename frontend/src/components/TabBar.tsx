@@ -1,12 +1,15 @@
 "use client";
 
 // 창 위쪽 탭 줄. 별도 WebContents가 아니라 같은 페이지 안에 둔다.
+import { useContext } from "react";
 import { useShell } from "@/lib/shell";
 import { readableTitle, useWorkspace, workspace } from "@/lib/tabs";
+import { AccountContext } from "./AuthGate";
 
 export function TabBar() {
   const shell = useShell();
   const ws = useWorkspace();
+  const account = useContext(AccountContext);
   return (
     <div className="tabbar" role="tablist" aria-label="열린 문서">
       <span className="brand" title="Core.Docs">
@@ -34,6 +37,7 @@ export function TabBar() {
           시작 화면
         </button>
       )}
+      {account && <span className="tab-account">{account}</span>}
     </div>
   );
 }

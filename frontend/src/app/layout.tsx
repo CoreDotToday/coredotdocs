@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AuthGate } from "@/components/AuthGate";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,7 +17,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ko">
       <head>{runtime.length > 0 && <script dangerouslySetInnerHTML={{ __html: runtime.join("") }} />}</head>
-      <body>{children}</body>
+      <body>
+        {/* 고객용 서비스에서만 넣는 공개 키. 실행 때 읽으므로 같은 빌드가 데스크톱·내 컴퓨터에서는 로그인 없이 뜬다 */}
+        <AuthGate publishableKey={process.env.EDITOR_CLERK_PUBLISHABLE_KEY}>{children}</AuthGate>
+      </body>
     </html>
   );
 }
